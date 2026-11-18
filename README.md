@@ -55,7 +55,7 @@ the python in `SIMFILM_PYTHON`, else the venv in `~/.local/share/simfilm/venv`.
 
 `render` and `doctor` need `ffmpeg` and `ffprobe` with `libx264` as system programs
 (`sudo apt install ffmpeg`). Runs go to `~/simfilm/runs/` (`SIMFILM_RUNS`).
-`simrun.py` is a byte copy of the template in the `simrun` repository.
+`simrun.py` has the same bytes as the template in the `simrun` repository.
 
 Tests: `python3 -m pytest -q -p no:cacheprovider` (offline, about 30 s; tests that need the
 engine skip when no engine python is found).
