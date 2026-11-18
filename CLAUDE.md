@@ -3,8 +3,8 @@
 `simfilm` (alias = skill name, capability `animate`) makes videos from simulation runs:
 several runs side by side, images and curves kept in step through one named quantity
 (time, strain, ...). It reads the `film/` folders that meso-kit, lammps-kit (`render
---frames`) and later em-kit write. See the build plan, section "Stufe 1c".
-Contract of the `film/` folder: `../simrun/docs/common.md`.
+--frames`) and em-kit write. Contract of the `film/` folder: `docs/common.md` in the
+simrun repository.
 
 ## Files
 
@@ -15,14 +15,18 @@ Contract of the `film/` folder: `../simrun/docs/common.md`.
 | `film.py` | engine | matplotlib composer (one figure, artists updated per frame), contact sheet |
 | `worker.py` | engine | jobs `render`, `preview`, `export-manim`, `demo` in a run folder |
 | `demo.py` | engine | three synthetic sources: diffusing profile, coarsening field, tensile PNG frames |
-| `simrun.py` | both | byte copy of `../simrun/simrun.py`; never edit |
+| `simrun.py` | both | same bytes as `simrun.py` in the simrun repository; never edit |
 | `data/demo-storyboard.json` | | example storyboard on the demo sources |
 
 ## What a new host needs
 
-- Engine python: the shared python (numpy, matplotlib, Pillow; DejaVu Sans);
-  `SIMFILM_PYTHON` names another one. `ffmpeg`/`ffprobe` with `libx264` (override
-  `SIMFILM_FFMPEG`/`SIMFILM_FFPROBE`); only `render` needs them. `doctor` checks all of this.
+- Engine python (numpy, matplotlib, Pillow; DejaVu Sans, which matplotlib ships; Python 3.10
+  or newer). Order: the python in `SIMFILM_PYTHON`, else `~/.local/share/simfilm/venv/bin/python`,
+  else an error that names `simfilm setup-venv`. `setup-venv` creates that venv with the python
+  it runs under and installs `requirements-engine.txt` (lower bounds = tested versions). The
+  test suite passes without the venv; the tests that need the engine skip.
+- `ffmpeg`/`ffprobe` with `libx264` (override `SIMFILM_FFMPEG`/`SIMFILM_FFPROBE`); only
+  `render` needs them. `doctor` checks all of this and says which engine it found.
 
 ## Contracts
 
@@ -54,7 +58,7 @@ Contract of the `film/` folder: `../simrun/docs/common.md`.
 - Default range: from the smallest first value to the largest last value over all panels.
   A source that ends earlier holds its last frame and shows `end_note` (default
   `board.END_NOTES[lang]`). `lang` de: decimal comma in readout, axes and colour bars.
-- curves.csv (common.md 2026-11-14): first column `t`; empty cell = NaN, not drawn. A sync
+- curves.csv (common.md): first column `t`; empty cell = NaN, not drawn. A sync
   column only frames.csv has is interpolated over `t` (`Film.curve_columns`). meta.json
   `curve_default` picks `new`'s y, `field_values` turns off blending and gives a colour bar
   of one patch per value, `note` is shown by `info`. `new`: profile ylim from meta
@@ -96,9 +100,9 @@ Contract of the `film/` folder: `../simrun/docs/common.md`.
 
 ## Speed (indicative, other jobs were running)
 
-- Demo storyboard, 20 s, 4 workers (2026-11-14, load 7): draft 854 × 480 at 15 fps in
-  7 to 12 s wall; final 1920 × 1080 at 30 fps in 31 to 35 s. About 0.17 s per 1080p frame
-  per worker; contact sheet of 12 moments about 2 s.
+- Demo storyboard, 20 s, 4 workers, load 7: draft 854 × 480 at 15 fps in 7 to 12 s wall;
+  final 1920 × 1080 at 30 fps in 31 to 35 s. About 0.17 s per 1080p frame per worker;
+  contact sheet of 12 moments about 2 s.
 
 ## Limits
 
@@ -111,10 +115,11 @@ Contract of the `film/` folder: `../simrun/docs/common.md`.
 ## Tests
 
 ```
-python3 -m pytest -q <kit>
-SIMFILM_SLOW=1 ... -m pytest -q <kit>      # 20 s final render, every skill command literally
+python3 -m pytest -q -p no:cacheprovider
+SIMFILM_SLOW=1 python3 -m pytest -q    # 20 s final render, every skill command literally
 ```
 
-Default suite: offline, 18 to 24 s at load average 7 to 8. Without numpy,
-matplotlib or Pillow the tests that need them skip. ffmpeg tests skip without ffmpeg.
-Tests set `SIMFILM_RUNS` to `tmp_path` and `SIMFILM_MIN_FREE_GB=0`.
+Default suite: offline, about 30 s without the venv, about 75 s with it. Without numpy,
+matplotlib or Pillow, or without an engine python, the tests that need them skip. ffmpeg
+tests skip without ffmpeg. Tests set `SIMFILM_RUNS` to `tmp_path` and
+`SIMFILM_MIN_FREE_GB=0`; the setup-venv tests replace `subprocess.run` with a fake.

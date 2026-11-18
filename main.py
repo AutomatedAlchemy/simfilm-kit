@@ -300,6 +300,7 @@ def engine_python():
 
 
 def find_tool(name: str):
+    """Path of ffmpeg or ffprobe: env SIMFILM_FFMPEG / SIMFILM_FFPROBE, else PATH, else /usr/bin."""
     value = os.environ.get(f"SIMFILM_{name.upper()}")
     if value:
         return value

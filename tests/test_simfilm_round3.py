@@ -1,4 +1,4 @@
-"""Teaching polish round 3 (2026-11-14): one or more tests per item R3-S1 to R3-S9 of
+"""Teaching polish round 3: one or more tests per item R3-S1 to R3-S9 of
 specs/brief-teaching-polish.md, part "Round 3", "simfilm". Sources are written here from
 the film contract in common.md, not with meso-kit."""
 import csv
@@ -388,7 +388,6 @@ def test_r3_s8_missing_glyph_is_a_warn_check(tmp_path):
 
 def test_r3_s9_field_values_get_one_patch_per_value(tmp_path):
     film = _film_module()
-    import numpy as np
     f = spins(tmp_path)
     comp = compose(film, [{"id": "f", "kind": "field", "source": "s", "rect": [0, 0.1, 0.5, 0.8]}],
                    {"s": f}, (0.0, 20.0))

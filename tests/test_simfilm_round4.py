@@ -1,4 +1,4 @@
-"""Teaching polish round 4 (2026-11-14): one or more tests per item R4-S1 to R4-S3 of
+"""Teaching polish round 4: one or more tests per item R4-S1 to R4-S3 of
 specs/brief-teaching-polish.md, part "Round 4", "simfilm". Sources are written here from
 the film contract in common.md, not with meso-kit."""
 import csv

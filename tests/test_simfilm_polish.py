@@ -1,6 +1,6 @@
-"""Teaching polish round (2026-11-14): one or more tests per item S1 to S15 of
+"""Teaching polish round: one or more tests per item S1 to S15 of
 specs/brief-teaching-polish.md. Sources are written here from the film contract in
-common.md, including its additions of 2026-11-14 (curve_default, field_values, note,
+common.md, including its later additions (curve_default, field_values, note,
 empty cells), not with meso-kit or lammps-kit."""
 import csv
 import importlib.util
@@ -192,7 +192,6 @@ def test_empty_cells_are_nan_and_not_drawn(tmp_path):
 
 def test_s4_guides_per_series_differ_and_are_labelled_at_their_end(tmp_path):
     film = _film_module()
-    import numpy as np
     a = coarsening_film(tmp_path, "ch")
     b = coarsening_film(tmp_path, "ac")
     _csv(b / "curves.csv", ["t", "L_film"], [[t, 10 * t ** 0.5] for t in (1, 10, 100, 1000)])

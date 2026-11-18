@@ -51,7 +51,6 @@ def guide_color(color: str) -> tuple:
     """The darker shade of a series colour that its slope guides use."""
     return tuple(GUIDE_SHADE * v for v in matplotlib.colors.to_rgb(color))
 GHOST = "#b8bec7"
-PANEL_EDGE = "#d8dce2"
 LEGEND_CANDIDATES = ("upper left", "upper right", "lower right", "lower left", "upper center",
                      "lower center", "center left", "center right")
 
@@ -84,16 +83,6 @@ def pad(lo: float, hi: float, log: bool = False, frac: float = 0.05) -> tuple:
 
 def column_label(film, name: str) -> str:
     return board.axis_label(film.meta, name)
-
-
-def fmt_value(v: float) -> str:
-    if v == 0:
-        return "0"
-    a = abs(v)
-    if 1e-3 <= a < 1e5:
-        digits = max(0, 3 - int(math.floor(math.log10(a))))
-        return f"{v:.{digits}f}"
-    return f"{v:.3g}"
 
 
 def decade_ticks(lo: float, hi: float, max_ticks: int = 8) -> list:
