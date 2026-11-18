@@ -1,0 +1,120 @@
+# simfilm
+
+`simfilm` (alias = skill name, capability `animate`) makes videos from simulation runs:
+several runs side by side, images and curves kept in step through one named quantity
+(time, strain, ...). It reads the `film/` folders that meso-kit, lammps-kit (`render
+--frames`) and later em-kit write. See the build plan, section "Stufe 1c".
+Contract of the `film/` folder: the film contract of the kit family.
+
+## Files
+
+| File | Runs under | Content |
+|---|---|---|
+| `main.py` | any python 3.9+, stdlib only | CLI, `--advertise` guard first, skill text, source resolution, simrun calculations |
+| `board.py` | both sides, stdlib only | storyboard validation, τ mapping, frame choice, film-folder reader, `new` layout |
+| `film.py` | engine | matplotlib composer (one figure, artists updated per frame), contact sheet |
+| `worker.py` | engine | jobs `render`, `preview`, `export-manim`, `demo` in a run folder |
+| `demo.py` | engine | three synthetic sources: diffusing profile, coarsening field, tensile PNG frames |
+| `simrun.py` | both | byte copy of `_shared/simrun.py`; never edit |
+| `data/demo-storyboard.json` | | example storyboard on the demo sources |
+
+## What a new host needs
+
+- Engine python: the shared python (numpy, matplotlib, Pillow; DejaVu Sans);
+  `SIMFILM_PYTHON` names another one. `ffmpeg`/`ffprobe` with `libx264` (override
+  `SIMFILM_FFMPEG`/`SIMFILM_FFPROBE`); only `render` needs them. `doctor` checks all of this.
+
+## Contracts
+
+- Runs: `~/simfilm/runs/<calc>-N/` (env `SIMFILM_RUNS`), handled by simrun. `render`,
+  `preview`, `export-manim` and `demo` write a run; `new` and `info` only read.
+- Sources are read in place, never copied. Each is recorded in `job.json` `parents` with
+  `film_dir`, `frames_csv_sha256`, and `result_sha256` when the source is a run. The
+  worker refuses a source whose `frames.csv` changed after prepare.
+- Source specs: `KIT:RUN`, `KIT:RUN/SUB` (sub folder of a run), `KIT:last/SUB` (newest
+  done run with that sub folder), a run folder or a film folder. In a run folder the film
+  folder is the `film_dir` output of result.json, else `film/`, else the only film folder
+  below it.
+- Storyboard version 1 as in the brief, plus these additions: `label` in `field` (colour
+  bar text), `legend` in `profile`, `yscale`, `xlim`, `ylim`, `series` in `curve` (more
+  sources in one curve panel), `label`, `marker`, `legend_loc` in `curve`, `legend_loc` in
+  `profile`, `at`, `series`, `x_range` in a guide, top-level `end_note`, `lang`, `readout`,
+  `sync.mixed_units`. Unknown fields
+  are refused with their name. `field.cmap` (and a meta.json `cmap`) must be a matplotlib
+  3.10 colour map name (`board.CMAPS`, also with `_r`).
+- Units: the sync column's unit per source is meta.json `columns[q].unit`, for `t` also
+  `unit_t`. Two different non-empty units are refused (the message lists each source with
+  its unit) unless `sync.mixed_units` is true (`new --mixed-units`); then the τ readout
+  shows no unit. A source without a unit next to one with a unit gives a warning.
+- Field rows: row 0 of `field[k]` is y0, drawn at the bottom (matches meso-kit's `extent`).
+- Text is drawn plain (`parse_math=False`). A too long panel label is cut with "…".
+- τ mapping: output frame n of N shows τ at fraction n / (N − 1), so the first frame shows
+  `from` and the last `to`. Segment i spans from the previous `until` to its own and takes
+  `share` of the duration; the rest of the range takes the rest. Captions use τ.
+- Default range: from the smallest first value to the largest last value over all panels.
+  A source that ends earlier holds its last frame and shows `end_note` (default
+  `board.END_NOTES[lang]`). `lang` de: decimal comma in readout, axes and colour bars.
+- curves.csv (common.md 2026-11-14): first column `t`; empty cell = NaN, not drawn. A sync
+  column only frames.csv has is interpolated over `t` (`Film.curve_columns`). meta.json
+  `curve_default` picks `new`'s y, `field_values` turns off blending and gives a colour bar
+  of one patch per value, `note` is shown by `info`. `new`: profile ylim from meta
+  vmin/vmax, legend "outside" when profile.npy leaves them; `log10_<c>`: curve against `<c>`.
+- Readout: `board.readout_plan`: "snapshot" (default when all image panels share frame
+  times and none blends) or "tau"; `log10_<c>` shows `<c>` (10^τ, 3 significant digits).
+  One format per film. Curve marker: at the snapshot of an image panel of the same source.
+- Frame choice: the last snapshot with sync value <= τ; `interpolate` (default true) blends.
+- Ranges: data plus 5 % (multiplicative on log axes), set once at build time. Field colour
+  range: storyboard, meta.json, data. Axis labels: meta.json `columns`, else a unit suffix.
+- Layout: the figure is always 10.8 in high, dpi = height / 10.8, so draft and final share
+  one layout. `new` keeps the top 8.5 % for title and τ readout and the bottom 8 % for
+  captions and footer; it fits image rects to the aspect (one row if each curve keeps 30 %
+  of the width, else images above curves). The title shrinks to 20 pt beside the widest
+  readout, then is cut. Captions: one line at 22 pt, else two lines, shrinking to 16 pt,
+  then cut; the footer shrinks to 11 pt, then is cut (measured once at build time).
+  Panels in one row get one label band (`extra_top`). Guides (lw 1.2, darker shade, gaps
+  9.6 pt) are clipped to the axis limits; labels take the end side covering fewest curves.
+- Render: the composer is built before the worker pool forks; raw RGB into `libx264 -crf
+  18 -pix_fmt yuv420p` in 5 s chunks (`SIMFILM_CHUNK_S`), up to `--np` workers, joined with
+  `concat -c copy`. Resume keeps chunks with `.mp4` and matching `.json` note.
+- `-o`: checked before the run folder is made; copied after collect (post_collect); a
+  failed copy gives `copy_error` in result.json, the output stays in the run folder.
+- export-manim: `u` in [−0.6, 0.6] (symmetric about 0 when both signs, else min..max);
+  `t_slow` default 35 % and 65 % of t; `curve_*` from curves.csv (`--curve`), else frames.csv,
+  else the field mean; `solid` from mask.npy. Rows of `u` and `solid` are flipped for manim.
+
+## Checks in result.json
+
+- render: `frames_written` = fps × duration, `frames_in_file` (ffprobe -count_frames),
+  `duration_s` within one frame, `width`, `height`, `fps`, `sources_complete`.
+- render and preview, status `warn` (exit code unchanged): `frames_per_s_ID` (< 5 source
+  frames per film second in a segment), `scale_A_B` (fields of one `unit_xy` at px/unit
+  differing > 10 %), `fill_ID` (drawing < 60 % of the rect), `title_cut`, `caption_cut_N`,
+  `footer_cut`, `glyph_missing` (matplotlib's missing-glyph warnings during the build),
+  `guide_hidden_ID_I`.
+- preview: `tiles`. export-manim: `keys_match`, `u_min`, `u_max`, `t_slow_order`.
+  demo: frames and file checks per source.
+
+## Speed (indicative, other jobs were running)
+
+- Demo storyboard, 20 s, 4 workers (2026-11-14, load 7): draft 854 × 480 at 15 fps in
+  7 to 12 s wall; final 1920 × 1080 at 30 fps in 31 to 35 s. About 0.17 s per 1080p frame
+  per worker; contact sheet of 12 moments about 2 s.
+
+## Limits
+
+- One size and fps per film (`--draft` overrides); at most 20 000 frames, 120 fps, even sizes.
+- Sync columns hold numbers that do not decrease; empty cells at the start leave those
+  frames out (`new` prints a note, `info` a "left out" line). export-manim needs a strictly
+  increasing `t`. A damaged or truncated .npy is reported by `info` and refused.
+- The demo sources use three time units (s, none, ps); the demo `new` passes `--mixed-units`.
+
+## Tests
+
+```
+python3 -m pytest -q <kit>
+SIMFILM_SLOW=1 ... -m pytest -q <kit>      # 20 s final render, every skill command literally
+```
+
+Default suite: offline, 18 to 24 s at load average 7 to 8. Without numpy,
+matplotlib or Pillow the tests that need them skip. ffmpeg tests skip without ffmpeg.
+Tests set `SIMFILM_RUNS` to `tmp_path` and `SIMFILM_MIN_FREE_GB=0`.

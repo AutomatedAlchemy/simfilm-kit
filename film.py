@@ -1,0 +1,1158 @@
+"""Frame composition of simfilm: one matplotlib figure, updated per output frame.
+
+Runs under the engine python (numpy, matplotlib, Pillow). The storyboard rules live in
+board.py; this module draws them. The figure is always 10.8 inches high and the dpi is
+height / 10.8, so a draft (854 x 480) and a final film (1920 x 1080) share one layout and
+differ only in pixel density.
+"""
+from __future__ import annotations
+
+import math
+import os
+import re
+import textwrap
+import unicodedata
+import warnings
+from pathlib import Path
+
+os.environ.setdefault("MPLBACKEND", "Agg")
+
+import numpy as np  # noqa: E402
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
+from matplotlib.colors import BoundaryNorm, ListedColormap  # noqa: E402
+from matplotlib.ticker import FixedLocator, Formatter, NullFormatter  # noqa: E402
+from matplotlib.transforms import Bbox  # noqa: E402
+
+import board  # noqa: E402
+
+FIG_H_IN = 10.8
+FONT = "DejaVu Sans"           # has ä ö ü ß σ µ τ and the other glyphs German labels need
+SIZES = {"tick": 15, "axis": 17, "panel": 19, "title": 27, "caption": 22, "footer": 15,
+         "readout": 20, "note": 15, "text": 19}
+SERIES_COLORS = ["#1f6fd1", "#d1495b", "#2a9d5c", "#e08e0b", "#7b4fc4", "#00838f"]
+# series i: solid, dashed, dotted, dash-dot, ...; a later series is drawn on top of an
+# earlier one, so where two curves coincide both colours stay visible
+SERIES_STYLES = ["-", (0, (7, 3)), (0, (1.5, 2.2)), (0, (7, 2.5, 1.5, 2.5)), (0, (3, 2)),
+                 (0, (10, 2, 2, 2, 2, 2))]
+SERIES_LW = 2.6
+# a slope guide never looks like a series: thinner, a darker shade of its series' colour,
+# and gaps of 8 line widths (9.6 pt), longer than any gap of a series (at most 7.8 pt)
+GUIDE_LW = 1.2
+GUIDE_SHADE = 0.55
+GUIDE_DASHES = [(0, (5, 8)), (0, (1.5, 8)), (0, (10, 8, 1.5, 8)), (0, (2.5, 8)), (0, (14, 8))]
+
+
+def guide_color(color: str) -> tuple:
+    """The darker shade of a series colour that its slope guides use."""
+    return tuple(GUIDE_SHADE * v for v in matplotlib.colors.to_rgb(color))
+GHOST = "#b8bec7"
+PANEL_EDGE = "#d8dce2"
+LEGEND_CANDIDATES = ("upper left", "upper right", "lower right", "lower left", "upper center",
+                     "lower center", "center left", "center right")
+
+
+def setup_matplotlib() -> None:
+    matplotlib.rcParams.update({
+        "font.family": FONT, "font.size": SIZES["axis"], "axes.titlesize": SIZES["panel"],
+        "axes.labelsize": SIZES["axis"], "xtick.labelsize": SIZES["tick"],
+        "ytick.labelsize": SIZES["tick"], "legend.fontsize": SIZES["tick"],
+        "axes.unicode_minus": True, "path.simplify": True,
+    })
+
+
+def pad(lo: float, hi: float, log: bool = False, frac: float = 0.05) -> tuple:
+    """A range plus 5 % on each side (multiplicative on a log axis)."""
+    lo, hi = float(lo), float(hi)
+    if log:
+        if lo <= 0 or hi <= 0:
+            raise board.BoardError("a log axis needs values above 0")
+        if hi == lo:
+            return lo / 1.5, hi * 1.5
+        f = (hi / lo) ** frac
+        return lo / f, hi * f
+    if hi == lo:
+        d = abs(lo) * 0.05 or 1.0
+        return lo - d, hi + d
+    d = (hi - lo) * frac
+    return lo - d, hi + d
+
+
+def column_label(film, name: str) -> str:
+    return board.axis_label(film.meta, name)
+
+
+def fmt_value(v: float) -> str:
+    if v == 0:
+        return "0"
+    a = abs(v)
+    if 1e-3 <= a < 1e5:
+        digits = max(0, 3 - int(math.floor(math.log10(a))))
+        return f"{v:.{digits}f}"
+    return f"{v:.3g}"
+
+
+def decade_ticks(lo: float, hi: float, max_ticks: int = 8) -> list:
+    """Ticks at whole decades inside [lo, hi]: every decade, or every n-th one so that at
+    most max_ticks remain. The exponents are multiples of n, so 10^0 is a tick whenever
+    1 lies in the range. Fewer than two decades in range: []."""
+    e0, e1 = math.ceil(math.log10(lo) - 1e-9), math.floor(math.log10(hi) + 1e-9)
+    if e1 - e0 < 1:
+        return []
+    step = max(1, math.ceil((e1 - e0 + 1) / max_ticks))
+    return [10.0 ** e for e in range(e0, e1 + 1) if e % step == 0]
+
+
+class CommaFormatter(Formatter):
+    """Wraps a tick formatter and writes a decimal comma (German)."""
+
+    def __init__(self, base):
+        self.base = base
+
+    def set_axis(self, axis):
+        super().set_axis(axis)
+        self.base.set_axis(axis)
+
+    def set_locs(self, locs):
+        self.base.set_locs(locs)
+
+    def __call__(self, x, pos=None):
+        return self.base(x, pos).replace(".", ",")
+
+    def get_offset(self):
+        return self.base.get_offset().replace(".", ",")
+
+
+def german_ticks(ax, axes=("x", "y")) -> None:
+    for name in axes:
+        axis = ax.xaxis if name == "x" else ax.yaxis
+        fmt = axis.get_major_formatter()
+        if not isinstance(fmt, CommaFormatter):
+            axis.set_major_formatter(CommaFormatter(fmt))
+
+
+TITLE_MIN = 20          # pt; a longer title is cut with an ellipsis and warned about
+CAPTION_MIN = 16        # pt; a caption shrinks to this on two lines, then is cut
+FOOTER_MIN = 11         # pt; the footer shrinks to this, then is cut
+GLYPH_RE = re.compile(r"Glyph (\d+) .*missing from font")
+
+
+def missing_glyphs(caught) -> list:
+    """The characters of matplotlib's "Glyph N (...) missing from font(s) ..." warnings,
+    each once, in order."""
+    out = []
+    for w in caught:
+        m = GLYPH_RE.search(str(w.message))
+        if m and chr(int(m.group(1))) not in out:
+            out.append(chr(int(m.group(1))))
+    return out
+
+
+def char_name(ch: str) -> str:
+    return f"'{ch}' (U+{ord(ch):04X} {unicodedata.name(ch, 'unnamed')})"
+
+
+def fit_text(text, max_px: float, renderer) -> None:
+    """Shorten a Text with an ellipsis until it is at most max_px wide (measured once)."""
+    full = text.get_text()
+    if max_px <= 0 or text.get_window_extent(renderer).width <= max_px:
+        return
+    lo, hi = 0, len(full)
+    while lo < hi:                     # longest prefix that fits with the ellipsis
+        mid = (lo + hi + 1) // 2
+        text.set_text(full[:mid].rstrip() + "…")
+        if text.get_window_extent(renderer).width <= max_px:
+            lo = mid
+        else:
+            hi = mid - 1
+    text.set_text(full[:lo].rstrip() + "…")
+
+
+def no_math_legend(ax, **kw):
+    """A legend whose labels are drawn as plain text, never as mathtext."""
+    leg = ax.legend(**kw)
+    for t in leg.get_texts():
+        t.set_parse_math(False)
+    return leg
+
+
+# ── sources ─────────────────────────────────────────────────────────────────
+
+class Source:
+    """One film folder with its arrays (loaded on first use)."""
+
+    def __init__(self, spec: str, film_dir):
+        self.spec = spec
+        self.film = board.Film(film_dir)
+        self._field = self._profile = self._x = self._ref = self._mask = None
+        self._png_cache = {}
+
+    @property
+    def field(self):
+        if self._field is None:
+            self._field = np.load(self.film.dir / "field.npy", mmap_mode="r")
+        return self._field
+
+    @property
+    def mask(self):
+        if self._mask is None and (self.film.dir / "mask.npy").is_file():
+            self._mask = np.load(self.film.dir / "mask.npy").astype(bool)
+        return self._mask
+
+    @property
+    def profile(self):
+        if self._profile is None:
+            self._profile = np.load(self.film.dir / "profile.npy", mmap_mode="r")
+        return self._profile
+
+    @property
+    def x(self):
+        if self._x is None:
+            self._x = np.load(self.film.dir / "x.npy")
+        return self._x
+
+    @property
+    def reference(self):
+        if self._ref is None and (self.film.dir / "reference.npy").is_file():
+            self._ref = np.load(self.film.dir / "reference.npy", mmap_mode="r")
+        return self._ref
+
+    def png_path(self, k: int) -> Path:
+        i = self.film.header.index("file")
+        name = self.film.rows[k][i]
+        if isinstance(name, float):
+            name = f"{name:g}"
+        return self.film.dir / str(name)
+
+    def png(self, k: int) -> np.ndarray:
+        if k not in self._png_cache:
+            from PIL import Image
+            with Image.open(self.png_path(k)) as im:
+                arr = np.asarray(im.convert("RGB"))
+            if len(self._png_cache) > 4:
+                self._png_cache.clear()
+            self._png_cache[k] = arr
+        return self._png_cache[k]
+
+    def curve(self, cut: str, x: str, y: str) -> tuple:
+        """(cut values, x, y) as float arrays (board.Film.curve_columns: curves.csv, a
+        sync column interpolated from frames.csv over t, or frames.csv)."""
+        cols, _ = self.film.curve_columns([cut, x, y])
+        return (np.array(cols[cut], float), np.array(cols[x], float), np.array(cols[y], float))
+
+
+def load_sources(spec_dirs: dict) -> dict:
+    return {spec: Source(spec, d) for spec, d in spec_dirs.items()}
+
+
+# ── panels ──────────────────────────────────────────────────────────────────
+
+class Panel:
+    """Base: the panel's box in figure fractions, its label and the end-of-run note.
+
+    The composer calls header() on every panel first, gives all panels of one row the
+    same label band (extra_top), and then calls build()."""
+
+    margins = (0.12, 0.12, 0.12, 0.12)   # left, bottom, right, top in inches
+    uses_end_note = True
+
+    def __init__(self, comp, panel: dict):
+        self.comp = comp
+        self.spec = panel
+        self.board = comp.board
+        x, y, w, h = panel["rect"]
+        self.box = (x, 1.0 - y - h, w, h)      # matplotlib: origin bottom left
+        self.end_text = None
+        self.label_text = None
+        self.extra_top = 0.0
+        self.found = True
+        self.problem = ""
+
+    def inner(self, margins=None, label=True) -> list:
+        """The axes rect inside the box, after the label band and the margins."""
+        fw, fh = self.comp.fig_in
+        left, bottom, right, top = margins or self.margins
+        if label and self.spec.get("label"):
+            top += board.LABEL_IN + self.extra_top
+        x0, y0, w, h = self.box
+        return [x0 + left / fw, y0 + bottom / fh, max(w - (left + right) / fw, 0.01),
+                max(h - (bottom + top) / fh, 0.01)]
+
+    def header(self, fig) -> None:
+        """The label and the end note; sets extra_top when the note needs its own line."""
+        x0, y0, w, h = self.box
+        fw, fh = self.comp.fig_in
+        if self.spec.get("label"):
+            self.label_text = fig.text(x0 + 0.1 / fw, y0 + h - 0.12 / fh, self.spec["label"], ha="left",
+                                       va="top", fontsize=SIZES["panel"], fontweight="bold",
+                                       color="#1d232b", parse_math=False)
+        self.end_text = fig.text(x0 + w - 0.1 / fw, y0 + h - 0.14 / fh, "", ha="right", va="top",
+                                 fontsize=SIZES["note"], color="#a33", fontstyle="italic",
+                                 parse_math=False)
+        if self.label_text is None:
+            return
+        r, dpi = self.comp.renderer, self.comp.dpi
+        width_px = w * fw * dpi - 0.2 * dpi
+        label_px = self.label_text.get_window_extent(r).width
+        note_px = 0.0
+        if self.uses_end_note:
+            self.end_text.set_text(self.comp.end_note)
+            note_px = self.end_text.get_window_extent(r).width + 0.25 * dpi
+            self.end_text.set_text("")
+        if label_px + note_px > width_px and self.uses_end_note:
+            # no room beside the label: the end note goes in a line below it
+            self.end_text.set_y(y0 + h - 0.62 / fh)
+            self.extra_top = 0.32
+        fit_text(self.label_text, width_px, r)
+
+    def build(self, fig) -> None:
+        pass
+
+    def set_end(self, ended: bool) -> None:
+        if self.end_text is not None:
+            self.end_text.set_text(self.comp.end_note if ended else "")
+
+    def update(self, tau: float) -> None:
+        pass
+
+    def drawing_bbox(self):
+        """Display bbox of what the panel draws (axes with ticks and labels, colour bar)."""
+        boxes = [a.get_tightbbox(self.comp.renderer) for a in self.drawn_axes()]
+        boxes = [b for b in boxes if b is not None and b.width > 0 and b.height > 0]
+        return Bbox.union(boxes) if boxes else None
+
+    def drawn_axes(self) -> list:
+        ax = getattr(self, "ax", None)
+        return [ax] if ax is not None else []
+
+    # ── legend placement, shared by curve and profile panels ──
+
+    def legend_curves(self) -> list:
+        """[(x, y)] of everything the legend should not cover over the whole film."""
+        return []
+
+    def _covered(self, leg, curves) -> float:
+        """Display length (px) of the curves [(x, y)] that lies under the legend box."""
+        return self._covered_box(leg.get_window_extent(self.comp.renderer).padded(4), curves)
+
+    def _covered_box(self, box, curves) -> float:
+        """Display length (px) of the curves [(x, y)] that lies inside the display box.
+
+        Points are clipped to the axes (plus 10 px) first: what lies outside is not drawn,
+        and a value far off the axis (an unstable profile) cannot make a huge segment."""
+        ab = self.ax.get_window_extent(self.comp.renderer)
+        total = 0.0
+        for x, y in curves:
+            xy = self.ax.transData.transform(np.column_stack([np.asarray(x, float), np.asarray(y, float)]))
+            ok = np.all(np.isfinite(xy), axis=1)
+            xy = xy[ok]
+            if len(xy) < 2:
+                continue
+            xy[:, 0] = np.clip(xy[:, 0], ab.x0 - 10, ab.x1 + 10)
+            xy[:, 1] = np.clip(xy[:, 1], ab.y0 - 10, ab.y1 + 10)
+            seg = np.diff(xy, axis=0)
+            lengths = np.hypot(seg[:, 0], seg[:, 1])
+            # sample every 3 px along the line, so densely and sparsely sampled stretches
+            # weigh by their length on screen, not by their number of rows
+            n = np.maximum(1, (lengths / 3).astype(int))
+            idx = np.repeat(np.arange(len(seg)), n)
+            frac = (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)) / np.repeat(n, n)
+            pts = xy[idx] + seg[idx] * frac[:, None]
+            inside = ((pts[:, 0] >= box.x0) & (pts[:, 0] <= box.x1)
+                      & (pts[:, 1] >= box.y0) & (pts[:, 1] <= box.y1))
+            share = np.bincount(idx, weights=inside.astype(float), minlength=len(seg)) / n
+            total += float(np.sum(lengths * share))
+        return total
+
+    def _legend(self, fig, loc: str) -> None:
+        """The legend. "best" is chosen once at build time from legend_curves() (the
+        complete curves, every profile of the film), never from the part drawn so far;
+        "outside" puts it to the right of the axes and narrows the axes so that it stays
+        inside the panel."""
+        style = {"frameon": True, "framealpha": 0.85, "edgecolor": "none"}
+        if loc == "outside":
+            leg = no_math_legend(self.ax, loc="upper left", bbox_to_anchor=(1.02, 1.0),
+                                 borderaxespad=0.0, **style)
+            fw, _ = self.comp.fig_in
+            width = leg.get_window_extent(self.comp.renderer).width / (fw * self.comp.dpi)
+            pos = self.ax.get_position()
+            self.ax.set_position([pos.x0, pos.y0, max(pos.width - width - 0.25 / fw, 0.05), pos.height])
+            self.legend, self.legend_loc = leg, loc
+            return
+        if loc == "best":
+            curves = self.legend_curves()
+            scores = []
+            for cand in LEGEND_CANDIDATES:
+                leg = no_math_legend(self.ax, loc=cand, **style)
+                scores.append((self._covered(leg, curves), LEGEND_CANDIDATES.index(cand), cand))
+                leg.remove()
+            loc = min(scores)[2]
+        self.legend = no_math_legend(self.ax, loc=loc, **style)
+        self.legend_loc = loc
+
+
+class FramesPanel(Panel):
+    def build(self, fig) -> None:
+        self.src = self.comp.sources[self.spec["source"]]
+        self.values = self.src.film.sync_values(board.sync_column(self.board, self.spec))
+        self.ax = fig.add_axes(self.inner(board.FRAMES_MARGINS))
+        self.ax.set_axis_off()
+        self.k = 0
+        self.im = self.ax.imshow(self.src.png(0), interpolation="antialiased")
+
+    def shown(self, tau: float) -> tuple:
+        """(sync value of the snapshot on screen, blended?) at tau."""
+        k = board.choose(self.values, tau)[0]
+        return self.values[k], False
+
+    def update(self, tau: float) -> None:
+        k, _, ended = board.choose(self.values, tau)
+        if k != self.k:
+            self.im.set_data(self.src.png(k))
+            self.k = k
+        self.set_end(ended)
+
+
+class FieldPanel(Panel):
+    def build(self, fig) -> None:
+        self.src = self.comp.sources[self.spec["source"]]
+        film = self.src.film
+        meta = film.meta
+        cfg = self.spec.get("field") or {}
+        self.values = film.sync_values(board.sync_column(self.board, self.spec))
+        self.levels = board.field_values(film)
+        # a discrete field (meta.json field_values) is never blended
+        self.interpolate = bool(cfg.get("interpolate", True)) and not self.levels
+        data = self.src.field
+        vmin = cfg.get("vmin", meta.get("vmin"))
+        vmax = cfg.get("vmax", meta.get("vmax"))
+        if vmin is None or vmax is None:
+            lo, hi = pad(float(np.nanmin(data)), float(np.nanmax(data)))
+            vmin = lo if vmin is None else vmin
+            vmax = hi if vmax is None else vmax
+        self.vmin, self.vmax = float(vmin), float(vmax)
+        extent = meta.get("extent")
+        has_axes = isinstance(extent, list) and len(extent) == 4
+        self.has_axes = has_axes
+        margins = board.FIELD_MARGINS_AXES if has_axes else board.FIELD_MARGINS_PLAIN
+        if has_axes:
+            aspect = abs(extent[1] - extent[0]) / max(abs(extent[3] - extent[2]), 1e-300)
+        else:
+            aspect = data.shape[2] / data.shape[1]
+        # colour bar right of the image, or below it when that leaves a larger image
+        fw, fh = self.comp.fig_in
+        left, bottom, right, top = margins
+        band = (board.LABEL_IN + self.extra_top) if self.spec.get("label") else 0.0
+        bw, bh = self.box[2] * fw, self.box[3] * fh
+        side = min((bw - left - right) / aspect, bh - bottom - top - band)
+        below = min((bw - left - 0.3) / aspect, bh - bottom - 1.05 - top - band)
+        self.cbar_below = below > 1.05 * side
+        if self.cbar_below:
+            margins = (left, bottom + 1.05, 0.3, top)
+        rect = self.inner(margins)
+        self.ax = fig.add_axes(rect)
+        cmap = plt.get_cmap(cfg.get("cmap") or meta.get("cmap") or "viridis").copy()
+        # row 0 of field[k] is y0, drawn at the bottom, with or without extent
+        kw = {"interpolation": "nearest", "origin": "lower"}
+        if self.levels:
+            # a discrete field: one colour per value (the colour the continuous map gives it)
+            # and a colour bar of separate patches, one per value
+            lv = self.levels
+            colors = [cmap(min(max((v - self.vmin) / ((self.vmax - self.vmin) or 1.0), 0.0), 1.0)) for v in lv]
+            cmap = ListedColormap(colors)
+            if len(lv) == 1:
+                bounds = [lv[0] - 0.5, lv[0] + 0.5]
+            else:
+                mids = [(a + b) / 2 for a, b in zip(lv, lv[1:])]
+                bounds = [lv[0] - (lv[1] - lv[0]) / 2] + mids + [lv[-1] + (lv[-1] - lv[-2]) / 2]
+            kw["norm"] = BoundaryNorm(bounds, len(lv))
+        else:
+            kw.update(vmin=self.vmin, vmax=self.vmax)
+        cmap.set_bad("#9aa0a6")
+        kw["cmap"] = cmap
+        if has_axes:
+            kw.update(extent=extent)
+            unit = meta.get("unit_xy")
+            self.ax.set_xlabel((meta.get("x_label") or "x") + (f" in {unit}" if unit else ""),
+                               parse_math=False)
+            self.ax.set_ylabel((meta.get("y_label") or "y") + (f" in {unit}" if unit else ""),
+                               parse_math=False)
+        else:
+            self.ax.set_xticks([])
+            self.ax.set_yticks([])
+        self.im = self.ax.imshow(self.frame(tau=self.values[0]), **kw)
+        cbkw = {"spacing": "uniform", "drawedges": True} if self.levels else {}
+        if self.cbar_below:
+            cax = fig.add_axes([rect[0], rect[1] - (bottom + 0.35) / fh, rect[2], 0.22 / fh])
+            cb = fig.colorbar(self.im, cax=cax, orientation="horizontal", **cbkw)
+        else:
+            cax = fig.add_axes([rect[0] + rect[2] + 0.25 / fw, rect[1], 0.22 / fw, rect[3]])
+            cb = fig.colorbar(self.im, cax=cax, **cbkw)
+        if self.levels:
+            cb.set_ticks(self.levels)
+            cb.minorticks_off()
+            cb.dividers.set_color("#555c66")
+        self.cbar = cb
+        label = cfg.get("label") or meta.get("field_label") or ""
+        if label:
+            cb.set_label(label, parse_math=False)
+        if self.comp.lang == "de":
+            german_ticks(self.ax)
+            german_ticks(cax, ("x",) if self.cbar_below else ("y",))
+        self.cax = cax
+        self.ax.set_anchor("C")
+
+    def drawn_axes(self) -> list:
+        return [self.ax, self.cax]
+
+    def frame(self, tau: float) -> np.ndarray:
+        k, a, _ = board.choose(self.values, tau)
+        u = np.asarray(self.src.field[k], np.float32)
+        if self.interpolate and a > 0 and k + 1 < len(self.values):
+            u = (1.0 - a) * u + a * np.asarray(self.src.field[k + 1], np.float32)
+        mask = self.src.mask
+        if mask is not None:
+            u = np.ma.masked_array(u, mask=mask)
+        return u
+
+    def shown(self, tau: float) -> tuple:
+        k, a, _ = board.choose(self.values, tau)
+        return self.values[k], self.interpolate and a > 0 and k + 1 < len(self.values)
+
+    def update(self, tau: float) -> None:
+        self.im.set_data(self.frame(tau))
+        self.set_end(board.choose(self.values, tau)[2])
+
+    def place_colorbar(self) -> None:
+        """Move the colour bar next to (or under) the image once the aspect fixed its size."""
+        pos = self.ax.get_position()
+        fw, fh = self.comp.fig_in
+        if self.cbar_below:
+            bottom = (board.FIELD_MARGINS_AXES if self.has_axes else board.FIELD_MARGINS_PLAIN)[1]
+            self.cax.set_position([pos.x0, pos.y0 - (bottom + 0.35) / fh, pos.width, 0.22 / fh])
+        else:
+            self.cax.set_position([pos.x1 + 0.2 / fw, pos.y0, 0.22 / fw, pos.height])
+
+
+class ProfilePanel(Panel):
+    def build(self, fig) -> None:
+        self.src = self.comp.sources[self.spec["source"]]
+        film = self.src.film
+        cfg = self.spec.get("profile") or {}
+        self.values = film.sync_values(board.sync_column(self.board, self.spec))
+        self.ax = fig.add_axes(self.inner((1.05, 0.8, 0.3, 0.15)))
+        x = np.asarray(self.src.x, float)
+        prof = self.src.profile
+        ref = self.src.reference if cfg.get("reference", True) else None
+        if cfg.get("ylim"):
+            ylim = cfg["ylim"]
+        else:
+            lo, hi = float(np.nanmin(prof)), float(np.nanmax(prof))
+            if ref is not None:
+                lo, hi = min(lo, float(np.nanmin(ref))), max(hi, float(np.nanmax(ref)))
+            ylim = pad(lo, hi)
+        self.ax.set_xlim(*(cfg.get("xlim") or (float(x.min()), float(x.max()))))
+        self.ax.set_ylim(*ylim)
+        self.ax.set_xlabel(cfg.get("xlabel") or film.meta.get("x_label") or "x", parse_math=False)
+        self.ax.set_ylabel(cfg.get("ylabel") or film.meta.get("field_label") or "", parse_math=False)
+        self.ax.grid(True, color="#e6e8eb", lw=0.8)
+        default = ["Rechnung", "Referenz"] if self.comp.lang == "de" else ["simulation", "reference"]
+        legend = cfg.get("legend") or default
+        (self.line,) = self.ax.plot(x, prof[0], color=SERIES_COLORS[0], lw=2.4, label=legend[0])
+        self.ref = ref
+        self.ref_line = None
+        self.legend = None
+        if ref is not None:
+            (self.ref_line,) = self.ax.plot(x, ref[0], color="#111", lw=1.6, ls="--",
+                                            label=legend[1] if len(legend) > 1 else default[1])
+            self._legend(fig, cfg.get("legend_loc") or "best")
+        if self.comp.lang == "de":
+            german_ticks(self.ax)
+        self.k = -1
+
+    def legend_curves(self) -> list:
+        """The profiles and references of the source, at most 40 snapshots spread over all
+        of them (the legend stays put for the whole film)."""
+        x = np.asarray(self.src.x, float)
+        n = len(self.values)
+        ks = sorted(set(np.linspace(0, n - 1, min(n, 40)).round().astype(int).tolist()))
+        out = [(x, np.asarray(self.src.profile[k], float)) for k in ks]
+        if self.ref is not None:
+            out += [(x, np.asarray(self.ref[k], float)) for k in ks]
+        return out
+
+    def shown(self, tau: float) -> tuple:
+        k = board.choose(self.values, tau)[0]
+        return self.values[k], False
+
+    def update(self, tau: float) -> None:
+        k, _, ended = board.choose(self.values, tau)
+        if k != self.k:
+            self.line.set_ydata(self.src.profile[k])
+            if self.ref_line is not None:
+                self.ref_line.set_ydata(self.ref[k])
+            self.k = k
+        self.set_end(ended)
+
+
+class CurvePanel(Panel):
+    def build(self, fig) -> None:
+        cfg = self.spec.get("curve") or {}
+        cut = board.sync_column(self.board, self.spec)
+        xscale = float(cfg.get("xscale") or 1.0)
+        yscale = float(cfg.get("yscale") or 1.0)
+        self.logx, self.logy = bool(cfg.get("logx")), bool(cfg.get("logy"))
+        ghost = cfg.get("ghost", True)
+        self.ax = fig.add_axes(self.inner((1.15, 0.8, 0.35, 0.15)))
+        self.series = []
+        all_x, all_y = [], []
+        for i, s in enumerate(board.curve_series(self.board, self.spec)):
+            src = self.comp.sources[s["source"]]
+            c, xv, yv = src.curve(cut, s["x"], s["y"])
+            xv, yv = xv * xscale, yv * yscale
+            keep = np.isfinite(xv) & np.isfinite(yv) & np.isfinite(c)
+            if self.logx:
+                keep &= xv > 0
+            if self.logy:
+                keep &= yv > 0
+            c, xv, yv = c[keep], xv[keep], yv[keep]
+            if len(c) == 0:
+                raise board.BoardError(f"panel {self.spec['id']}: series {s['y']} of {s['source']} "
+                                       f"has no plottable points")
+            cmax = np.maximum.accumulate(c)
+            color = SERIES_COLORS[i % len(SERIES_COLORS)]
+            style = SERIES_STYLES[i % len(SERIES_STYLES)]
+            if ghost:
+                self.ax.plot(xv, yv, color=GHOST, lw=2.0, zorder=1)
+            (line,) = self.ax.plot(xv[:1], yv[:1], color=color, lw=SERIES_LW, ls=style, zorder=3 + 0.01 * i,
+                                   label=s["label"])
+            (dot,) = self.ax.plot(xv[:1], yv[:1], "o", color=color, ms=10, zorder=4 + 0.01 * i,
+                                  markeredgecolor="white", markeredgewidth=1.5)
+            self.series.append({"c": cmax, "x": xv, "y": yv, "line": line, "dot": dot,
+                                "src": src, "values": c, "color": color,
+                                "snapshot": self._snapshot_panel(s["source"], cut, cfg)})
+            all_x.append(xv)
+            all_y.append(yv)
+        xs, ys = np.concatenate(all_x), np.concatenate(all_y)
+        if self.logx:
+            self.ax.set_xscale("log")
+        if self.logy:
+            self.ax.set_yscale("log")
+        self.ax.set_xlim(*(cfg.get("xlim") or pad(xs.min(), xs.max(), self.logx)))
+        self.ax.set_ylim(*(cfg.get("ylim") or pad(ys.min(), ys.max(), self.logy)))
+        for log, axis, lim in ((self.logx, self.ax.xaxis, self.ax.get_xlim()),
+                               (self.logy, self.ax.yaxis, self.ax.get_ylim())):
+            ticks = decade_ticks(*lim) if log else []
+            if ticks:
+                axis.set_major_locator(FixedLocator(ticks))
+                if len(ticks) > 1 and ticks[1] / ticks[0] > 10:
+                    axis.set_minor_formatter(NullFormatter())
+        first = self.comp.sources[board.curve_series(self.board, self.spec)[0]["source"]]
+        sx = board.curve_series(self.board, self.spec)[0]
+        self.ax.set_xlabel(cfg.get("xlabel") or column_label(first.film, sx["x"]), parse_math=False)
+        self.ax.set_ylabel(cfg.get("ylabel") or column_label(first.film, sx["y"]), parse_math=False)
+        self.ax.grid(True, which="major", color="#e6e8eb", lw=0.8)
+        self.hidden_guides = []
+        for i, g in enumerate(cfg.get("guides") or []):
+            self._guide(g, i)
+        if self.comp.lang == "de":
+            german_ticks(self.ax)
+        self.legend = None
+        if len(self.series) > 1:
+            self._legend(fig, cfg.get("legend_loc") or "best")
+
+    def _snapshot_panel(self, source: str, cut: str, cfg: dict):
+        """The image panel that shows this source on the same sync column, when the
+        marker follows its snapshots (curve.marker "snapshot", the default)."""
+        if cfg.get("marker", "snapshot") != "snapshot":
+            return None
+        for p in self.board["panels"]:
+            if (p["kind"] in board.SOURCE_KINDS and p.get("source") == source
+                    and board.sync_column(self.board, p) == cut):
+                return p["id"]
+        return None
+
+    def _guide(self, g: dict, i: int) -> None:
+        s = self.series[g.get("series") or 0]
+        lx, ly = np.log10(s["x"]), np.log10(s["y"])
+        if g.get("x_range"):
+            x0, x1 = (float(v) for v in g["x_range"])
+        else:
+            x0, x1 = 10 ** (lx.min() + 0.2 * np.ptp(lx)), 10 ** (lx.max() - 0.1 * np.ptp(lx))
+        if g.get("at"):
+            ax_, ay_ = g["at"]
+        else:
+            xm = 10 ** (0.5 * (lx.min() + lx.max()))
+            order = np.argsort(lx)
+            ym = 10 ** float(np.interp(np.log10(xm), lx[order], ly[order]))
+            ax_, ay_ = xm, ym * 0.55
+        # only the part inside the y limits (and the x limits) of the axes is drawn
+        slope = float(g["slope"])
+        (xl0, xl1), (yl0, yl1) = self.ax.get_xlim(), self.ax.get_ylim()
+        lo, hi = max(x0, min(xl0, xl1)), min(x1, max(xl0, xl1))
+        if slope != 0:
+            xa, xb = sorted(ax_ * (np.array([yl0, yl1]) / ay_) ** (1.0 / slope))
+            lo, hi = max(lo, xa), min(hi, xb)
+        elif not min(yl0, yl1) <= ay_ <= max(yl0, yl1):
+            hi = lo                                   # a flat guide outside the y range
+        if not hi > lo * (1 + 1e-9):
+            self.hidden_guides.append(i)
+            return
+        xg = np.array([lo, hi])
+        yg = ay_ * (xg / ax_) ** slope
+        label = g.get("label") or f"slope {g['slope']:g}"
+        color = guide_color(s["color"])
+        (line,) = self.ax.plot(xg, yg, color=color, lw=GUIDE_LW, ls=GUIDE_DASHES[i % len(GUIDE_DASHES)],
+                               zorder=2)
+        # the label sits at the line's end: above or below it, ending there or starting there.
+        # Of the four places the one wins that covers the least of the complete series curves
+        # and of the guide itself and stays inside the axes; ties keep the order below.
+        curves = [(c["x"], c["y"]) for c in self.series] + [(xg, yg)]
+        axes_box = self.ax.get_window_extent(self.comp.renderer)
+        options = []
+        places = ((6, "bottom", "right"), (-6, "top", "right"), (-6, "top", "left"), (6, "bottom", "left"))
+        for k, (dy, va, ha) in enumerate(places):
+            text = self.ax.annotate(label, (xg[1], yg[1]), xytext=(4 if ha == "left" else 0, dy),
+                                    textcoords="offset points", ha=ha, va=va, fontsize=SIZES["tick"],
+                                    color=color, annotation_clip=False)
+            text.set_parse_math(False)
+            box = text.get_window_extent(self.comp.renderer).padded(2)
+            outside = not (box.x0 >= axes_box.x0 and box.x1 <= axes_box.x1
+                           and box.y0 >= axes_box.y0 and box.y1 <= axes_box.y1)
+            options.append((self._covered_box(box, curves) + (1e6 if outside else 0.0), k, text))
+        options.sort(key=lambda o: (o[0], o[1]))
+        for _, _, text in options[1:]:
+            text.remove()
+        line.guide_label = options[0][2]
+        line.guide_label.covered = options[0][0]
+        line.guide_label.covered_other = options[1][0]
+
+    def legend_curves(self) -> list:
+        curves = [(s["x"], s["y"]) for s in self.series]
+        return curves + [line.get_data() for line in self.ax.lines if hasattr(line, "guide_label")]
+
+    def update(self, tau: float) -> None:
+        ended = True
+        for s in self.series:
+            c, x, y = s["c"], s["x"], s["y"]
+            t = tau
+            if s["snapshot"] is not None:          # the marker shows the snapshot on screen
+                value, blended = self.comp.panel(s["snapshot"]).shown(tau)
+                if not blended:
+                    t = value
+            n = int(np.searchsorted(c, t, side="right"))
+            if n <= 0:
+                # before the first point that can be drawn (on a log axis: x > 0)
+                s["line"].set_visible(False)
+                s["dot"].set_visible(False)
+                ended = False
+                continue
+            s["line"].set_visible(True)
+            s["dot"].set_visible(True)
+            if n >= len(c):
+                px, py = x[-1], y[-1]
+                s["line"].set_data(x, y)
+                ended = ended and tau > c[-1]
+            else:
+                c0, c1 = c[n - 1], c[n]
+                a = 0.0 if c1 <= c0 else (t - c0) / (c1 - c0)
+                px, py = x[n - 1] + a * (x[n] - x[n - 1]), y[n - 1] + a * (y[n] - y[n - 1])
+                if self.logx and px <= 0 or self.logy and py <= 0:
+                    px, py = x[n - 1], y[n - 1]
+                s["line"].set_data(np.append(x[:n], px), np.append(y[:n], py))
+                ended = False
+            s["dot"].set_data([px], [py])
+        self.set_end(ended and len(self.series) == 1)
+
+
+class TextPanel(Panel):
+    uses_end_note = False
+
+    def build(self, fig) -> None:
+        x0, y0, w, h = self.box
+        fw, fh = self.comp.fig_in
+        width_in = w * fw - 0.4
+        chars = max(int(width_in * 72 / (SIZES["text"] * 0.56)), 10)
+        top = y0 + h - (0.75 if self.spec.get("label") else 0.2) / fh
+        paragraphs = (self.spec.get("text") or {}).get("body", "").split("\n")
+        body = "\n".join(textwrap.fill(p, chars) if p.strip() else "" for p in paragraphs)
+        fig.text(x0 + 0.2 / fw, top, body, ha="left", va="top", fontsize=SIZES["text"],
+                 color="#1d232b", linespacing=1.4, parse_math=False)
+
+
+PANEL_TYPES = {"frames": FramesPanel, "field": FieldPanel, "profile": ProfilePanel,
+               "curve": CurvePanel, "text": TextPanel}
+
+
+def same_rows(panels) -> list:
+    """Groups of panels whose rects start at the same height (one row of the layout)."""
+    rows = {}
+    for p in panels:
+        rows.setdefault(round(p.spec["rect"][1], 3), []).append(p)
+    return list(rows.values())
+
+
+# ── the composer ────────────────────────────────────────────────────────────
+
+class Composer:
+    """Builds the figure once; draw(tau, seconds) returns one RGB frame."""
+
+    def __init__(self, board_dict: dict, size, sources: dict, tau_range: tuple):
+        # matplotlib warns once per missing glyph while it lays out or draws a text; the
+        # warnings of the build (which measures every text, captions included) are kept
+        # and become the check glyph_missing
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            self._build(board_dict, size, sources, tau_range)
+        self.missing_glyphs = missing_glyphs(caught)
+        for w in caught:
+            if not GLYPH_RE.search(str(w.message)):
+                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+
+    def _build(self, board_dict: dict, size, sources: dict, tau_range: tuple) -> None:
+        setup_matplotlib()
+        self.board = board_dict
+        self.size = (int(size[0]), int(size[1]))
+        self.sources = sources
+        self.tau_from, self.tau_to = tau_range
+        self.lang = board.lang(board_dict)
+        self.end_note = board.end_note(board_dict)
+        films = {spec: src.film for spec, src in sources.items()}
+        self.readout_plan = board.readout_plan(board_dict, films, self.tau_from, self.tau_to)
+        self.tau_spec = self.readout_plan["spec"]
+        w, h = self.size
+        self.dpi = h / FIG_H_IN
+        self.fig_in = (w / self.dpi, FIG_H_IN)
+        self.fig = Figure(figsize=self.fig_in, dpi=self.dpi, facecolor="white")
+        self.canvas = FigureCanvasAgg(self.fig)
+        self.renderer = self.canvas.get_renderer()
+        self.panels = [PANEL_TYPES[p["kind"]](self, p) for p in board_dict["panels"]]
+        self._by_id = {p.spec["id"]: p for p in self.panels}
+        for panel in self.panels:
+            panel.header(self.fig)
+        # one label band per row, so plot areas in a row have the same height whether or
+        # not a panel's end note needs a line of its own
+        for row in same_rows(self.panels):
+            band = max(p.extra_top for p in row)
+            for p in row:
+                if p.extra_top != band:
+                    p.extra_top = band
+        for panel in self.panels:
+            panel.build(self.fig)
+        self._header()
+        self.canvas.draw()
+        for panel in self.panels:
+            if isinstance(panel, FieldPanel):
+                panel.place_colorbar()
+
+    def panel(self, pid: str):
+        return self._by_id[pid]
+
+    def format_tau(self, tau: float) -> str:
+        return board.format_number(board.readout_value(self.readout_plan, tau), self.tau_spec, self.lang)
+
+    def _header(self) -> None:
+        fig = self.fig
+        fw, fh = self.fig_in
+        self.q_label = (self.readout_plan["label"], self.readout_plan["unit"])
+        self.readout = fig.text(1 - 0.18 / fw, 1 - 0.2 / fh, "", ha="right", va="top",
+                                fontsize=SIZES["readout"], color="#11161c", family="DejaVu Sans Mono",
+                                parse_math=False)
+        self.title_cut = None
+        if self.board.get("title"):
+            self._title(fig, fw)
+        self.caption = fig.text(0.5, 0.5 / fh, "", ha="center", va="bottom", fontsize=SIZES["caption"],
+                                color="#11161c", multialignment="center", linespacing=1.15,
+                                bbox={"boxstyle": "round,pad=0.35", "fc": "#fff6d6", "ec": "#e0c068"},
+                                parse_math=False)
+        self._fit_captions()
+        self.caption.set_visible(False)
+        self.footer = None
+        self.footer_cut = None
+        if self.board.get("footer"):
+            self.footer = fig.text(0.18 / fw, 0.12 / fh, self.board["footer"], ha="left", va="bottom",
+                                   fontsize=SIZES["footer"], color="#555c66", parse_math=False)
+            self._fit_footer()
+
+    def _text_width(self, text, s: str, size: float) -> float:
+        text.set_text(s)
+        text.set_fontsize(size)
+        return text.get_window_extent(self.renderer).width
+
+    def _fit_captions(self) -> None:
+        """Measure every caption once: one line at 22 pt; else two lines (the word break
+        that gives the narrowest block); else two lines shrinking to CAPTION_MIN pt; else
+        cut with "…" at CAPTION_MIN pt. self.caption_fit[i] = (text, size);
+        self.caption_cuts[i] = the text shown when it was cut."""
+        fw = self.fig_in[0]
+        self.caption_fit, self.caption_cuts = [], {}
+        cap = self.caption
+        for i, c in enumerate(self.board.get("captions") or []):
+            given = [" ".join(ln.split()) for ln in c["text"].split("\n")]
+            full = " ".join(" ".join(given).split())
+            fit = None
+            for size in range(SIZES["caption"], CAPTION_MIN - 1, -1):
+                max_px = self._caption_max_px(fw, size)
+                if len(given) > 1:            # line breaks written in the storyboard are kept
+                    if max(self._text_width(cap, ln, size) for ln in given) <= max_px:
+                        fit = ("\n".join(given), size)
+                        break
+                    continue
+                if size == SIZES["caption"] and self._text_width(cap, full, size) <= max_px:
+                    fit = (full, size)
+                    break
+                lines = self._two_lines(cap, full, size)
+                if lines and max(self._text_width(cap, ln, size) for ln in lines) <= max_px:
+                    fit = ("\n".join(lines), size)
+                    break
+            if fit is None:
+                max_px = self._caption_max_px(fw, CAPTION_MIN)
+                if len(given) > 1:
+                    cut = []
+                    for ln in given:
+                        self._text_width(cap, ln, CAPTION_MIN)
+                        fit_text(cap, max_px, self.renderer)
+                        cut.append(cap.get_text())
+                    fit = ("\n".join(cut), CAPTION_MIN)
+                else:
+                    fit = (self._cut_two_lines(cap, full, CAPTION_MIN, max_px), CAPTION_MIN)
+                self.caption_cuts[i] = fit[0]
+            self.caption_fit.append(fit)
+        cap.set_text("")
+        cap.set_fontsize(SIZES["caption"])
+
+    def _caption_max_px(self, fw: float, size: float) -> float:
+        """Width a caption line may take: the frame less 0.18 in on each side and the
+        padding of its box (0.35 of the font size on each side)."""
+        return fw * self.dpi - 2 * 0.18 * self.dpi - 2 * 0.35 * size * self.dpi / 72 - 4
+
+    def _prefix_widths(self, text, words: list, size: float) -> list:
+        """Estimated width of the first k words (k = 0..n) at `size`: each word and the
+        space measured once at the caption size, scaled linearly with the font size."""
+        key = (tuple(words), self.dpi)
+        if getattr(self, "_pw_key", None) != key:
+            ref = SIZES["caption"]
+            space = self._text_width(text, "x x", ref) - self._text_width(text, "xx", ref)
+            ws = [self._text_width(text, w, ref) for w in words]
+            pre = [0.0]
+            for i, w in enumerate(ws):
+                pre.append(pre[-1] + w + (space if i else 0.0))
+            self._pw_key, self._pw, self._pw_space = key, pre, space
+        f = size / SIZES["caption"]
+        return [p * f for p in self._pw], self._pw_space * f
+
+    def _two_lines(self, text, full: str, size: float):
+        """The two-line split of `full` at a space with the narrowest wider line (from the
+        estimated word widths), or None."""
+        words = full.split(" ")
+        if len(words) < 2:
+            return None
+        pre, space = self._prefix_widths(text, words, size)
+        total = pre[-1]
+        k = min(range(1, len(words)), key=lambda j: max(pre[j], total - pre[j] - space))
+        return [" ".join(words[:k]), " ".join(words[k:])]
+
+    def _cut_two_lines(self, text, full: str, size: float, max_px: float) -> str:
+        """As many words as fit on line 1, the rest on line 2 cut with "…"."""
+        words = full.split(" ")
+        pre, _ = self._prefix_widths(text, words, size)
+        k = max(1, max((j for j in range(1, len(words) + 1) if pre[j] <= max_px), default=1))
+        while k > 1 and self._text_width(text, " ".join(words[:k]), size) > max_px:
+            k -= 1
+        first, rest = " ".join(words[:k]), " ".join(words[k:])
+        text.set_fontsize(size)
+        out = []
+        for line in (first, rest):
+            if not line:
+                continue
+            text.set_text(line)
+            fit_text(text, max_px, self.renderer)
+            out.append(text.get_text())
+        if not out[-1].endswith("…"):
+            out[-1] = out[-1].rstrip() + "…"
+        return "\n".join(out)
+
+    def _fit_footer(self) -> None:
+        """The footer shrinks from 15 pt to FOOTER_MIN pt to fit the frame width, then is
+        cut with "…" (self.footer_cut)."""
+        fw = self.fig_in[0]
+        full = self.board["footer"]
+        max_px = fw * self.dpi - 2 * 0.18 * self.dpi
+        size = SIZES["footer"]
+        while size > FOOTER_MIN and self._text_width(self.footer, full, size) > max_px:
+            size -= 1
+        self._text_width(self.footer, full, size)
+        fit_text(self.footer, max_px, self.renderer)
+        if self.footer.get_text() != full:
+            self.footer_cut = self.footer.get_text()
+
+    def _title(self, fig, fw: float) -> None:
+        """Draw the title left of the widest readout: shrink it to TITLE_MIN pt, then cut it."""
+        texts = [self.readout_text(self.tau_from + (self.tau_to - self.tau_from) * k / 64) for k in range(65)]
+        self.readout.set_text(max(texts, key=len))         # monospace: the longest is the widest
+        read_px = self.readout.get_window_extent(self.renderer).width
+        self.readout.set_text("")
+        max_px = fw * self.dpi - read_px - 0.18 * 2 * self.dpi - 0.4 * self.dpi
+        full = self.board["title"]
+        title = fig.text(0.18 / fw, 1 - 0.16 / self.fig_in[1], full, ha="left", va="top",
+                         fontsize=SIZES["title"], fontweight="bold", color="#11161c", parse_math=False)
+        size = SIZES["title"]
+        while size > TITLE_MIN and title.get_window_extent(self.renderer).width > max_px:
+            size -= 1
+            title.set_fontsize(size)
+        fit_text(title, max_px, self.renderer)
+        if title.get_text() != full:
+            self.title_cut = title.get_text()
+        self.title = title
+
+    def readout_text(self, tau: float) -> str:
+        label, unit = self.q_label
+        return f"{label} = {self.format_tau(tau)}" + (f" {unit}" if unit else "")
+
+    def draw(self, tau: float) -> np.ndarray:
+        for panel in self.panels:
+            panel.update(tau)
+        self.readout.set_text(self.readout_text(tau))
+        text, size = "", SIZES["caption"]
+        for cap, (fitted, fsize) in zip(self.board.get("captions") or [], self.caption_fit):
+            if cap["from"] <= tau < cap["to"] or (tau == cap["to"] == self.tau_to):
+                text, size = fitted, fsize
+        self.caption.set_text(text)
+        self.caption.set_fontsize(size)
+        self.caption.set_visible(bool(text))
+        self.canvas.draw()
+        buf = np.asarray(self.canvas.buffer_rgba())
+        rgb = buf[..., :3]
+        w, h = self.size
+        if rgb.shape[0] != h or rgb.shape[1] != w:
+            out = np.full((h, w, 3), 255, np.uint8)
+            hh, ww = min(h, rgb.shape[0]), min(w, rgb.shape[1])
+            out[:hh, :ww] = rgb[:hh, :ww]
+            rgb = out
+        return np.ascontiguousarray(rgb)
+
+    def close(self) -> None:
+        self.fig.clear()
+
+
+# ── layout warnings ─────────────────────────────────────────────────────────
+
+def layout_warnings(comp: Composer) -> list:
+    """Warnings about the drawn layout: [{name, value, warn_lo, warn_hi, text}].
+
+    - fill_<id>: the panel's drawing (axes with ticks and labels, colour bar) covers less
+      than board.MIN_FILL of its rect.
+    - scale_<a>_<b>: two field panels with the same unit_xy whose pixels per unit differ by
+      more than board.SCALE_TOLERANCE, e.g. boxes of different size drawn at one size."""
+    out = []
+    if getattr(comp, "title_cut", None):
+        out.append({"name": "title_cut", "value": len(comp.title_cut), "warn_lo": len(comp.board["title"]),
+                    "text": f"the title does not fit beside the readout even at {TITLE_MIN} pt and is cut to "
+                            f"'{comp.title_cut}'; shorten it"})
+    for i, shown in sorted(getattr(comp, "caption_cuts", {}).items()):
+        full = comp.board["captions"][i]["text"]
+        kept = len(shown.replace("\n", " ").replace("…", ""))      # characters still shown
+        out.append({"name": f"caption_cut_{i}", "value": kept, "warn_lo": len(" ".join(full.split())),
+                    "text": f"captions[{i}] does not fit on two lines even at {CAPTION_MIN} pt and is cut to "
+                            f"'{shown.replace(chr(10), ' / ')}'; shorten it"})
+    if getattr(comp, "footer_cut", None):
+        out.append({"name": "footer_cut", "value": len(comp.footer_cut.replace("…", "")),
+                    "warn_lo": len(comp.board["footer"]),
+                    "text": f"the footer does not fit the frame width even at {FOOTER_MIN} pt and is cut to "
+                            f"'{comp.footer_cut}'; shorten it"})
+    glyphs = getattr(comp, "missing_glyphs", [])
+    if glyphs:
+        out.append({"name": "glyph_missing", "value": len(glyphs), "warn_hi": 0,
+                    "text": f"the font {FONT} has no glyph for {', '.join(char_name(c) for c in glyphs)}; "
+                            f"it is drawn as an empty box; use another character"})
+    for p in comp.panels:
+        for i in getattr(p, "hidden_guides", []):
+            out.append({"name": f"guide_hidden_{p.spec['id']}_{i}", "value": 0, "warn_lo": 1,
+                        "text": f"panel {p.spec['id']}: guides[{i}] lies outside the axis limits and is not "
+                                f"drawn; set its `at` or `x_range`"})
+    w_px, h_px = comp.size
+    for p in comp.panels:
+        if isinstance(p, TextPanel):
+            continue
+        bb = p.drawing_bbox()
+        if bb is None:
+            continue
+        x0, y0, w, h = p.box
+        rect = Bbox.from_bounds(x0 * w_px, y0 * h_px, w * w_px, h * h_px)
+        inter = Bbox.intersection(bb, rect)
+        frac = 0.0 if inter is None else (inter.width * inter.height) / (rect.width * rect.height)
+        if frac < board.MIN_FILL:
+            out.append({"name": f"fill_{p.spec['id']}", "value": round(frac, 3), "warn_lo": board.MIN_FILL,
+                        "text": f"panel {p.spec['id']}: the drawing fills {frac:.0%} of its rect (less than "
+                                f"{board.MIN_FILL:.0%}); fit the rect to the image (`new` does) or enlarge "
+                                f"the image"})
+    fields = [p for p in comp.panels if isinstance(p, FieldPanel) and p.has_axes]
+    for i in range(len(fields)):
+        for j in range(i + 1, len(fields)):
+            a, b = fields[i], fields[j]
+            ua, ub = a.src.film.meta.get("unit_xy"), b.src.film.meta.get("unit_xy")
+            if ua != ub:
+                continue
+            sa, sb = _px_per_unit(a), _px_per_unit(b)
+            if not sa or not sb:
+                continue
+            ratio = sb / sa
+            if abs(ratio - 1) > board.SCALE_TOLERANCE:
+                ea, eb = a.src.film.meta["extent"], b.src.film.meta["extent"]
+                out.append({"name": f"scale_{a.spec['id']}_{b.spec['id']}", "value": round(ratio, 3),
+                            "warn_lo": 1 - board.SCALE_TOLERANCE, "warn_hi": 1 + board.SCALE_TOLERANCE,
+                            "text": f"panels {a.spec['id']} and {b.spec['id']} draw fields of "
+                                    f"{_size(ea)} and {_size(eb)} {ua or ''} at {sa:.3g} and {sb:.3g} px "
+                                    f"per unit; a viewer compares them as if on one scale. Use the same "
+                                    f"box size, or rects in proportion to the boxes".replace("  ", " ")})
+    return out
+
+
+def _size(ext) -> str:
+    return f"{abs(ext[1] - ext[0]):g} x {abs(ext[3] - ext[2]):g}"
+
+
+def _px_per_unit(p) -> float:
+    ext = p.src.film.meta["extent"]
+    width = abs(ext[1] - ext[0])
+    if not width:
+        return 0.0
+    return p.ax.get_window_extent(p.comp.renderer).width / width
+
+
+# ── contact sheet ───────────────────────────────────────────────────────────
+
+def sheet_layout(n: int, tile_w: int, tile_h: int, strip: int = 30, gap: int = 8) -> dict:
+    """Grid and pixel size of a contact sheet with n tiles."""
+    cols = 4 if n >= 7 else max(1, math.ceil(math.sqrt(n)))
+    rows = math.ceil(n / cols)
+    return {"cols": cols, "rows": rows, "tile": [tile_w, tile_h], "strip": strip, "gap": gap,
+            "width": cols * tile_w + (cols + 1) * gap,
+            "height": rows * (tile_h + strip) + (rows + 1) * gap}
+
+
+def contact_sheet(tiles: list, labels: list, tile_w: int, tile_h: int):
+    """A PIL image with the tiles in a grid, each with its label strip above it."""
+    from PIL import Image, ImageDraw, ImageFont
+    from matplotlib import font_manager
+    lay = sheet_layout(len(tiles), tile_w, tile_h)
+    sheet = Image.new("RGB", (lay["width"], lay["height"]), (233, 236, 240))
+    draw = ImageDraw.Draw(sheet)
+    try:
+        font = ImageFont.truetype(font_manager.findfont(FONT), 18)
+    except OSError:
+        font = ImageFont.load_default()
+    for i, (tile, label) in enumerate(zip(tiles, labels)):
+        r, c = divmod(i, lay["cols"])
+        x = lay["gap"] + c * (tile_w + lay["gap"])
+        y = lay["gap"] + r * (tile_h + lay["strip"] + lay["gap"])
+        draw.text((x + 4, y + 5), label, fill=(20, 24, 30), font=font)
+        img = Image.fromarray(tile)
+        if img.size != (tile_w, tile_h):
+            img = img.resize((tile_w, tile_h), Image.LANCZOS)
+        sheet.paste(img, (x, y + lay["strip"]))
+    return sheet, lay

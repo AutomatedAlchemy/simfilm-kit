@@ -1,0 +1,5 @@
+# simfilm's main.py is stdlib only (Python 3.9+); nothing to install for it.
+# The worker runs under the engine python film-python, by default the shared
+# shared python (python3),
+# which has numpy, matplotlib and Pillow. SIMFILM_PYTHON names another one.
+# render needs ffmpeg and ffprobe with libx264 (Ubuntu package ffmpeg; /usr/bin/ffmpeg).

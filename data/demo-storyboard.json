@@ -1,0 +1,95 @@
+{
+ "version": 1,
+ "size": [
+  1920,
+  1080
+ ],
+ "fps": 30,
+ "duration_s": 12,
+ "title": "Allen-Cahn: Vergröberung (Beispiel-Drehbuch)",
+ "sync": {
+  "quantity": "t",
+  "from": 0.5,
+  "to": 400,
+  "segments": [
+   {
+    "until": 20,
+    "share": 0.3
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": "a",
+   "kind": "field",
+   "source": "simfilm:last/coarsening",
+   "rect": [
+    0.01,
+    0.085,
+    0.4,
+    0.55
+   ],
+   "label": "Allen-Cahn",
+   "field": {
+    "cmap": "RdBu_r",
+    "interpolate": true,
+    "label": "φ"
+   }
+  },
+  {
+   "id": "t",
+   "kind": "text",
+   "rect": [
+    0.42,
+    0.085,
+    0.57,
+    0.55
+   ],
+   "label": "Worum es geht",
+   "text": {
+    "body": "Allen-Cahn: nicht erhaltener Ordnungsparameter, L ~ t^(1/2).\nCahn-Hilliard: erhaltene Konzentration, L ~ t^(1/3).\nDieses Drehbuch nutzt die Demo-Quellen: erst `simfilm demo`, dann `simfilm preview` oder `simfilm render`."
+   }
+  },
+  {
+   "id": "c",
+   "kind": "curve",
+   "source": "simfilm:last/coarsening",
+   "rect": [
+    0.01,
+    0.65,
+    0.98,
+    0.27
+   ],
+   "label": "Domänengröße",
+   "curve": {
+    "x": "t",
+    "y": "L",
+    "logx": true,
+    "logy": true,
+    "ghost": true,
+    "xlabel": "t",
+    "ylabel": "L",
+    "guides": [
+     {
+      "slope": 0.5,
+      "label": "Steigung 1/2"
+     }
+    ]
+   }
+  }
+ ],
+ "captions": [
+  {
+   "from": 0,
+   "to": 20,
+   "text": "frühe Phase: Entmischung"
+  },
+  {
+   "from": 20,
+   "to": 400,
+   "text": "Vergröberung"
+  }
+ ],
+ "footer": "Demo-Daten, keine Messung",
+ "end_note": "Ende des Laufs"
+}

@@ -1,0 +1,206 @@
+"""main.py: the advertise guard, the skill text, source specs, info. Standard library only
+(the info test writes a PNG film with Pillow and skips without it)."""
+import importlib.util
+import json
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "simfilm_sources_main", Path(__file__).resolve().parent / "simfilm_sources.py")
+src = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = src
+_spec.loader.exec_module(src)
+main = src.load_main()
+
+
+def test_advertise_is_fast_and_light():
+    t0 = time.time()
+    proc = subprocess.run([sys.executable, "-X", "importtime", str(src.KIT_DIR / "main.py"), "--advertise"],
+                          capture_output=True, text=True, timeout=10)
+    assert time.time() - t0 < 5
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    assert len(data) == 1
+    entry = data[0]
+    assert entry["alias"] == entry["skill_name"] == entry["name"] == "simfilm"
+    assert entry["capability"] == "animate" and entry["tags"] == ["CLI"]
+    assert entry["skill_status"] in ("absent", "current", "stale")
+    imported = proc.stderr
+    for heavy in ("numpy", "matplotlib", "simfilm.simrun", "argparse"):
+        assert f" {heavy}\n" not in imported and f"| {heavy}\n" not in imported, heavy
+
+
+def test_print_skill_has_absolute_paths(capsys):
+    assert main.main(["--print-skill"]) == 0
+    text = capsys.readouterr().out
+    assert text.startswith("---\nname: simfilm\n")
+    assert str(src.KIT_DIR / "main.py") in text
+    assert "{CMD}" not in text and "Kontaktbogen" in text
+
+
+def skill_commands():
+    out = []
+    for line in main.SKILL_MD_CONTENT.splitlines():
+        if line.startswith(main.CMD + " "):
+            out.append(re.split(r"\s+#\s", line[len(main.CMD) + 1:])[0].strip())
+    return out
+
+
+def test_skill_commands_parse():
+    cmds = skill_commands()
+    assert {c.split()[0] for c in cmds} >= {"doctor", "demo", "info", "new", "preview", "render",
+                                            "export-manim", "runs"}
+    parser = main.build_parser()
+    for cmd in cmds:
+        args = parser.parse_args(shlex.split(cmd))
+        assert args.command == shlex.split(cmd)[0]
+
+
+def test_run_commands_exist():
+    parser = main.build_parser()
+    for cmd in (["status"], ["wait", "x"], ["cancel", "x"], ["resume", "x"], ["collect", "x"], ["runs"]):
+        assert parser.parse_args(cmd).command == cmd[0]
+
+
+def _fake_run(root: Path, kit: str, name: str, film_rel="film") -> Path:
+    run = root / name
+    run.mkdir(parents=True)
+    (run / "job.json").write_text(json.dumps({"kit": kit, "calculation": "x", "run": name,
+                                              "created": "2026-11-13T10:00:00"}))
+    (run / "STATUS").write_text("done\n")
+    (run / "result.json").write_text(json.dumps({"checks_summary": "pass",
+                                                 "outputs": {"film_dir": film_rel}}))
+    return run
+
+
+def test_source_specs_resolve(tmp_path, monkeypatch):
+    pytest.importorskip("PIL")
+    root = tmp_path / "other-runs"
+    monkeypatch.setenv("OTHER_KIT_RUNS", str(root))
+    run = _fake_run(root, "other-kit", "zug-1", film_rel="render/film")
+    src.frames_film(run, name="render")
+    rec = main.resolve_source("other-kit:zug-1")
+    assert rec["spec"] == "other-kit:zug-1"
+    assert rec["film_dir"] == str((run / "render" / "film").resolve())
+    assert rec["run_dir"] == str(run.resolve()) and rec["kit"] == "other-kit"
+    assert rec["frames_csv_sha256"] == main.sha256_file(run / "render" / "film" / "frames.csv")
+    # last resolves to the concrete name; /SUB picks a folder
+    assert main.resolve_source("other-kit:last/render")["spec"] == "other-kit:zug-1/render"
+    # a film folder path and a run folder path
+    assert main.resolve_source(str(run / "render" / "film"))["run_dir"] == str(run.resolve())
+    assert main.resolve_source(str(run))["film_dir"] == rec["film_dir"]
+    with pytest.raises(main.BoardError, match="no such folder"):
+        main.resolve_source(str(tmp_path / "nothing"))
+
+
+def test_several_film_folders_must_be_named(tmp_path):
+    pytest.importorskip("numpy")
+    src.field_film(tmp_path, "one")
+    src.field_film(tmp_path, "two")
+    with pytest.raises(main.BoardError, match="several film folders"):
+        main.resolve_source(str(tmp_path))
+
+
+def test_info(tmp_path, capsys):
+    pytest.importorskip("PIL")
+    folder = src.frames_film(tmp_path)
+    assert main.main(["info", str(folder), "--json"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["kind"] == "frames" and info["frames"] == 4 and info["size"] == [40, 30]
+    assert info["columns"]["strain"] == {"min": 0.0, "max": pytest.approx(0.15), "label": "Dehnung",
+                                         "unit": ""}
+    assert info["curves"]["columns"]["sigma_xx_GPa"]["max"] == pytest.approx(3.6)
+    (folder / "frame_00002.png").unlink()
+    assert main.main(["info", str(folder)]) == 1
+    assert "frame_00002.png is missing" in capsys.readouterr().out
+
+
+def test_render_without_ffmpeg_says_so(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(main, "find_tool", lambda name: None)
+    assert main.main(["render", str(tmp_path / "b.json")]) == 1
+    assert "ffmpeg and ffprobe are needed" in capsys.readouterr().err
+
+
+def test_runs_root_inside_synced_is_refused(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SIMFILM_RUNS", str(Path.home() / "Sync" / "simfilm-runs-test"))
+    assert main.main(["demo"]) == 1
+    assert "inside" in capsys.readouterr().err
+    assert not (Path.home() / "Sync" / "simfilm-runs-test").exists()
+
+
+# ── -o targets, copy errors, help text, render checks ──────────────────────
+
+def test_output_target_is_checked_before_a_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
+    afile = tmp_path / "afile"
+    afile.write_text("x")
+    with pytest.raises(main.BoardError, match="cannot be made|cannot be written"):
+        main.check_target("/proc/nope/x.png", "file")
+    with pytest.raises(main.BoardError, match="is a file; export-manim needs a folder"):
+        main.check_target(str(afile), "dir")
+    with pytest.raises(main.BoardError, match="is a file, so"):
+        main.check_target(str(afile / "sub" / "x.png"), "file")
+    assert main.check_target(str(tmp_path / "new" / "deeper" / "x.png"), "file") == \
+        str((tmp_path / "new" / "deeper" / "x.png").resolve())
+    assert main.check_target(None, "file") is None
+    # the command refuses before any run folder exists (no engine needed for this)
+    assert main.main(["preview", str(tmp_path / "b.json"), "-o", "/proc/nope/x.png"]) == 1
+    assert "-o /proc/nope/x.png" in capsys.readouterr().err
+    assert not (tmp_path / "runs").exists()
+
+
+def test_copy_error_is_recorded_not_raised(tmp_path, capsys):
+    run = tmp_path / "preview-1"
+    run.mkdir()
+    (run / "sheet.png").write_bytes(b"png")
+    afile = tmp_path / "afile"
+    afile.write_text("x")
+    job = {"calculation": "preview", "params": {"copy_to": str(afile / "x.png")}}
+    result = main._post_collect(run, job, {"outputs": {"sheet": "sheet.png"}})
+    assert "copy_error" in result and "copied_to" not in result
+    assert "stays in the run folder" in capsys.readouterr().err
+    ok = main._post_collect(run, {"calculation": "preview", "params": {"copy_to": str(tmp_path / "s.png")}},
+                            {"outputs": {"sheet": "sheet.png"}})
+    assert ok["copied_to"] == str(tmp_path / "s.png") and (tmp_path / "s.png").read_bytes() == b"png"
+
+
+def test_render_help_gives_the_real_np_default(capsys):
+    with pytest.raises(SystemExit):
+        main.main(["render", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "default min(4, cores/2)" in out and "(default 1)" not in out
+    assert main.default_np() == max(1, min(4, (main.os.cpu_count() or 2) // 2))
+
+
+def _render_json(run, frames_written, probe):
+    run.mkdir()
+    main.simrun.write_json(run / "render.json", {
+        "settings": {"fps": 15, "duration_s": 2.0, "frames": 30, "size": [854, 480], "draft": True},
+        "frames_written": frames_written, "probe": probe, "panels": 3, "panels_found": 3})
+    return {"params": {"storyboard": "inputs/storyboard.json"}}
+
+
+@pytest.mark.parametrize("frames_written,probe,failed", [
+    (30, {"frames": 30, "duration_s": 2.0, "width": 854, "height": 480, "fps": 15}, set()),
+    # 2.2 s is more than one frame (1/15 s) away from 2 s
+    (30, {"frames": 30, "duration_s": 2.2, "width": 854, "height": 480, "fps": 15}, {"duration_s"}),
+    (30, {"frames": 29, "duration_s": 2.0, "width": 854, "height": 480, "fps": 15}, {"frames_in_file"}),
+    (29, {"frames": 30, "duration_s": 2.0, "width": 854, "height": 480, "fps": 15}, {"frames_written"}),
+    (30, {"frames": 30, "duration_s": 2.0, "width": 852, "height": 480, "fps": 30}, {"width", "fps"}),
+])
+def test_render_checks_fail_on_wrong_values(tmp_path, frames_written, probe, failed):
+    run = tmp_path / "render-1"
+    job = _render_json(run, frames_written, probe)
+    checks = main.collect_render(run, job)["checks"]
+    assert {c["name"] for c in checks if c["status"] == "fail"} == failed
+    summary = main.simrun.checks_summary(checks)
+    assert main.simrun.result_exit_code({"checks_summary": summary}) == (3 if failed else 0)
+    by_name = {c["name"]: c for c in checks}
+    assert by_name["duration_s"]["lo"] == pytest.approx(2 - 1 / 15)
+    assert by_name["duration_s"]["hi"] == pytest.approx(2 + 1 / 15)
