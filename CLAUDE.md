@@ -4,7 +4,7 @@
 several runs side by side, images and curves kept in step through one named quantity
 (time, strain, ...). It reads the `film/` folders that meso-kit, lammps-kit (`render
 --frames`) and later em-kit write. See the build plan, section "Stufe 1c".
-Contract of the `film/` folder: the film contract of the kit family.
+Contract of the `film/` folder: `../simrun/docs/common.md`.
 
 ## Files
 
@@ -15,7 +15,7 @@ Contract of the `film/` folder: the film contract of the kit family.
 | `film.py` | engine | matplotlib composer (one figure, artists updated per frame), contact sheet |
 | `worker.py` | engine | jobs `render`, `preview`, `export-manim`, `demo` in a run folder |
 | `demo.py` | engine | three synthetic sources: diffusing profile, coarsening field, tensile PNG frames |
-| `simrun.py` | both | byte copy of `_shared/simrun.py`; never edit |
+| `simrun.py` | both | byte copy of `../simrun/simrun.py`; never edit |
 | `data/demo-storyboard.json` | | example storyboard on the demo sources |
 
 ## What a new host needs

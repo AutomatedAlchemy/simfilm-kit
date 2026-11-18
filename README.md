@@ -7,9 +7,9 @@ write them. The folder contract is `docs/common.md` in the `simrun` repository.
 
 ```bash
 python3 main.py demo                             # three synthetic sources to try it on
-python3 main.py new SOURCE [SOURCE ...] -o board.json
-python3 main.py preview board.json               # contact sheet
-python3 main.py render board.json                # MP4
+python3 main.py new meso-kit:t-1 -o board.json   # one or more sources
+python3 main.py preview board.json -o sheet.png   # contact sheet
+python3 main.py render board.json --draft -o draft.mp4   # MP4, 480p; without --draft 1080p
 python3 main.py export-manim --help              # data for manim-kit's sim template
 python3 main.py --print-skill                    # the full command list
 ```
