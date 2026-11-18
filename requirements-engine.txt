@@ -1,0 +1,6 @@
+# Packages of the engine python (render, preview, export-manim, demo). `simfilm setup-venv`
+# installs them into ~/.local/share/simfilm/venv. Needs Python 3.10 or newer.
+# Lower bounds are the versions the kit was tested with.
+numpy>=2.2.6
+matplotlib>=3.10.5
+Pillow>=11.0.0

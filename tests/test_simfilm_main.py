@@ -36,11 +36,12 @@ def test_advertise_is_fast_and_light():
         assert f" {heavy}\n" not in imported and f"| {heavy}\n" not in imported, heavy
 
 
-def test_print_skill_has_absolute_paths(capsys):
+def test_print_skill_shows_the_alias_and_no_interpreter_path(capsys):
     assert main.main(["--print-skill"]) == 0
     text = capsys.readouterr().out
     assert text.startswith("---\nname: simfilm\n")
-    assert str(src.KIT_DIR / "main.py") in text
+    assert "\nsimfilm doctor " in text
+    assert str(src.KIT_DIR) not in text and "/home/" not in text and "bin/python" not in text
     assert "{CMD}" not in text and "Kontaktbogen" in text
 
 
@@ -204,3 +205,104 @@ def test_render_checks_fail_on_wrong_values(tmp_path, frames_written, probe, fai
     by_name = {c["name"]: c for c in checks}
     assert by_name["duration_s"]["lo"] == pytest.approx(2 - 1 / 15)
     assert by_name["duration_s"]["hi"] == pytest.approx(2 + 1 / 15)
+
+
+# ── engine resolution and setup-venv ────────────────────────────────────────
+
+def _fake_venv(home: Path) -> Path:
+    python = home / ".local" / "share" / "simfilm" / "venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\n")
+    python.chmod(0o755)
+    return python
+
+
+def test_engine_order_variable_then_venv_then_none(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("SIMFILM_PYTHON", raising=False)
+    assert main.engine_source() == (None, None)
+    python = _fake_venv(tmp_path)
+    assert main.engine_source() == (str(python), "venv")
+    monkeypatch.setenv("SIMFILM_PYTHON", "/opt/other/python3")
+    assert main.engine_source() == ("/opt/other/python3", "SIMFILM_PYTHON")
+    assert main.engine_python() == "/opt/other/python3"
+
+
+def test_missing_engine_names_the_setup_command(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("SIMFILM_PYTHON", raising=False)
+    with pytest.raises(main.simrun.SimrunError) as err:
+        main.simrun.engine_argv(main.KIT, "film-python")
+    assert "simfilm setup-venv" in str(err.value)
+    assert "Py3EnvShare" not in str(err.value)
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(main, "find_tool", lambda name: None)
+    assert main.main(["doctor"]) == 1
+    out = capsys.readouterr().out
+    assert "engine:   none found" in out and "simfilm setup-venv" in out
+
+
+def test_doctor_reports_the_engine_source(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("SIMFILM_PYTHON", sys.executable)
+    main.main(["doctor", "--json"])
+    assert json.loads(capsys.readouterr().out)["engine"]["source"] == "SIMFILM_PYTHON"
+    monkeypatch.delenv("SIMFILM_PYTHON")
+    _fake_venv(tmp_path)
+    main.main(["doctor", "--json"])
+    assert json.loads(capsys.readouterr().out)["engine"]["source"] == "venv"
+
+
+class _FakeRun:
+    """Stands in for subprocess.run: records argv, makes the venv python for `-m venv`."""
+
+    def __init__(self, fail_on=None):
+        self.calls = []
+        self.fail_on = fail_on
+
+    def __call__(self, argv, *a, **kw):
+        self.calls.append([str(x) for x in argv])
+        code = 0
+        if argv[1:3] == ["-m", "venv"]:
+            python = Path(argv[3]) / "bin" / "python"
+            python.parent.mkdir(parents=True)
+            python.write_text("")
+            python.chmod(0o755)
+        if self.fail_on and argv[1:3] == self.fail_on:
+            code = 1
+        return subprocess.CompletedProcess(argv, code, "", "")
+
+
+def test_setup_venv_creates_the_venv_and_installs_the_engine_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("SIMFILM_PYTHON", raising=False)
+    fake = _FakeRun()
+    monkeypatch.setattr(main.subprocess, "run", fake)
+    monkeypatch.setattr(main.simrun, "probe_engine",
+                        lambda kit, name: {"ok": True, "output": "2.2.6 3.10.5 11.0.0", "cmd": []})
+    assert main.main(["setup-venv"]) == 0
+    venv = tmp_path / ".local" / "share" / "simfilm" / "venv"
+    assert fake.calls[0] == [sys.executable, "-m", "venv", str(venv)]
+    assert fake.calls[1] == [str(venv / "bin" / "python"), "-m", "pip", "install", "-r",
+                             str(src.KIT_DIR / "requirements-engine.txt")]
+    assert "engine: ok" in capsys.readouterr().out
+    # a second run keeps the venv and only installs again
+    fake.calls.clear()
+    assert main.main(["setup-venv"]) == 0
+    assert len(fake.calls) == 1 and fake.calls[0][1:4] == ["-m", "pip", "install"]
+
+
+def test_setup_venv_reports_a_failed_pip(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(main.subprocess, "run", _FakeRun(fail_on=["-m", "pip"]))
+    assert main.main(["setup-venv"]) == 1
+    assert "pip could not install" in capsys.readouterr().err
+
+
+def test_engine_requirements_name_the_three_packages():
+    lines = [ln.split(">=")[0].lower() for ln in (src.KIT_DIR / "requirements-engine.txt").read_text().splitlines()
+             if ln and not ln.startswith("#")]
+    assert lines == ["numpy", "matplotlib", "pillow"]
+    own = [ln for ln in (src.KIT_DIR / "requirements.txt").read_text().splitlines() if ln and not ln.startswith("#")]
+    assert own == ["cli-tools-kit>=1.0,<2"]

@@ -27,7 +27,7 @@ board = src.load_board()
 
 SLOW = os.environ.get("SIMFILM_SLOW") == "1"
 HAVE_FFMPEG = bool(main.find_tool("ffmpeg") and main.find_tool("ffprobe"))
-ENGINE_OK = Path(main.engine_python()).is_file()
+ENGINE_OK = bool(main.engine_python()) and Path(main.engine_python()).is_file()
 
 
 @pytest.fixture

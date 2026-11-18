@@ -8,7 +8,8 @@ matplotlib and ffmpeg. Every render, preview and export is a run folder in
 ~/simfilm/runs/ (env SIMFILM_RUNS), handled by simrun.
 
 Standard library only, Python 3.9+. The worker runs under the engine python
-`film-python` (numpy, matplotlib, Pillow; env SIMFILM_PYTHON overrides).
+`film-python` (numpy, matplotlib, Pillow): the python in SIMFILM_PYTHON, else the tool-owned
+venv that `setup-venv` creates.
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ KIT_VERSION = "0.1.0"
 SKILL_NAME = "simfilm"
 SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
 SKILL_FILE = SKILL_DIR / "SKILL.md"
-SHARED_PYTHON = "python3"
+ENGINE_REQUIREMENTS = SCRIPT_DIR / "requirements-engine.txt"
 
 METADATA = {
     "name": "simfilm",
@@ -42,8 +43,7 @@ METADATA = {
     "skill_name": SKILL_NAME,
 }
 
-PY = SHARED_PYTHON
-CMD = f"{PY} {SCRIPT_PATH}"
+CMD = "simfilm"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
@@ -52,14 +52,16 @@ description: Make videos from simulation runs with simfilm — several runs side
 
 # simfilm: videos from simulation runs
 
-Run it with the full paths as below: the `simfilm` alias exists only in the user's
-interactive shell. Render, preview, export-manim and demo each write a run folder in
+Commands are shown as the `simfilm` alias (`python3 main.py` in the kit folder where the alias
+is not loaded). The engine python for render and preview is the python in `SIMFILM_PYTHON`, else
+the venv at `~/.local/share/simfilm/venv`; when `doctor` finds neither, run `simfilm setup-venv`
+once. Render, preview, export-manim and demo each write a run folder in
 `~/simfilm/runs/` (env `SIMFILM_RUNS`); `new` and `info` only read.
 
 ## Commands
 
 ```bash
-{CMD} doctor                                    # ffmpeg with libx264, ffprobe, the engine python, free disk
+{CMD} doctor                                    # ffmpeg with libx264, ffprobe, which engine python was found, free disk
 {CMD} demo                                      # three synthetic sources: diffusion, coarsening, tensile
 {CMD} info simfilm:last/tensile                 # kind, frames, columns with ranges, size
 {CMD} new simfilm:last/diffusion simfilm:last/coarsening simfilm:last/tensile -o demo-board.json --sync t --mixed-units --title "simfilm demo"   # demo runs use s, no unit, ps
@@ -232,7 +234,7 @@ has the same orientation as the film.
 render: `frames_written` = fps × duration, `frames_in_file` and `duration_s` from ffprobe
 (within one frame), `width`, `height`, `fps`, `sources_complete`, plus the warnings above
 (status `warn`). `collect` exits 3 on a failed check; a warning does not change the exit
-code. Speed (indicative): see the kit card.
+code. Speed: see CLAUDE.md in the kit folder.
 '''
 
 
@@ -272,9 +274,29 @@ def _load_simrun():
 simrun = _load_simrun()
 
 
-def engine_python():
+def venv_dir() -> Path:
+    return Path.home() / ".local" / "share" / "simfilm" / "venv"
+
+
+def venv_python() -> Path:
+    if os.name == "nt":
+        return venv_dir() / "Scripts" / "python.exe"
+    return venv_dir() / "bin" / "python"
+
+
+def engine_source():
+    """(python, source): SIMFILM_PYTHON, else the tool-owned venv if it exists, else (None, None)."""
     value = os.environ.get("SIMFILM_PYTHON")
-    return value or SHARED_PYTHON
+    if value:
+        return value, "SIMFILM_PYTHON"
+    candidate = venv_python()
+    if candidate.is_file():
+        return str(candidate), "venv"
+    return None, None
+
+
+def engine_python():
+    return engine_source()[0]
 
 
 def find_tool(name: str):
@@ -351,7 +373,7 @@ KIT = simrun.Kit(
                            check_argv=["-c", "import numpy, matplotlib, PIL; print(numpy.__version__, "
                                              "matplotlib.__version__, PIL.__version__)"])],
     hooks={"post_collect": _post_collect},
-    setup_hint="set SIMFILM_PYTHON to a python with numpy, matplotlib and Pillow",
+    setup_hint=f"{CMD} setup-venv (or set SIMFILM_PYTHON to a python with numpy, matplotlib and Pillow)",
     cmd=CMD,
 )
 simrun.load_package(KIT)
@@ -787,6 +809,31 @@ def cmd_info(args) -> int:
     return 1 if info["problems"] else 0
 
 
+def cmd_setup_venv(args) -> int:
+    """Create the tool-owned venv with the python running this command and install the engine packages."""
+    target = venv_dir()
+    if args.force and target.exists():
+        print(f"removing {target}")
+        shutil.rmtree(target)
+    if not venv_python().is_file():
+        print(f"creating {target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run([sys.executable, "-m", "venv", str(target)])
+        if proc.returncode != 0 or not venv_python().is_file():
+            print(f"error: could not create the venv at {target} with {sys.executable}", file=sys.stderr)
+            return 1
+    print(f"installing numpy, matplotlib and Pillow from {ENGINE_REQUIREMENTS.name}")
+    proc = subprocess.run([str(venv_python()), "-m", "pip", "install", "-r", str(ENGINE_REQUIREMENTS)])
+    if proc.returncode != 0:
+        print(f"error: pip could not install the engine packages into {target}", file=sys.stderr)
+        return 1
+    check = simrun.probe_engine(KIT, "film-python")
+    if os.environ.get("SIMFILM_PYTHON"):
+        print(f"note: SIMFILM_PYTHON is set and takes precedence over {target}")
+    print(f"engine: {'ok' if check['ok'] else 'NOT OK'} ({check['output'].strip()})")
+    return 0 if check["ok"] or os.environ.get("SIMFILM_PYTHON") else 1
+
+
 def cmd_doctor(args) -> int:
     report = {}
     ffmpeg, ffprobe = find_tool("ffmpeg"), find_tool("ffprobe")
@@ -803,6 +850,7 @@ def cmd_doctor(args) -> int:
             report["ffmpeg"]["error"] = str(exc)
     report["ffprobe"] = {"path": ffprobe}
     report["engine"] = simrun.probe_engine(KIT, "film-python")
+    report["engine"]["source"] = engine_source()[1]
     report["disk"] = simrun.free_space(KIT)
     report["runs"] = str(KIT.runs_root())
     report["skill"] = {"status": _skill_status(), "file": str(SKILL_FILE)}
@@ -818,8 +866,15 @@ def cmd_doctor(args) -> int:
     print(f"libx264:  {'yes' if f['libx264'] else 'NO - render needs the libx264 encoder'}")
     print(f"ffprobe:  {ffprobe or 'missing'}")
     e = report["engine"]
-    print(f"engine:   film-python {'ok' if e['ok'] else 'NOT OK'}: {' '.join(e['cmd'] or [])} "
-          f"({e['output'].strip()})")
+    if e["source"]:
+        where = "SIMFILM_PYTHON" if e["source"] == "SIMFILM_PYTHON" else "tool-owned venv"
+        print(f"engine:   film-python {'ok' if e['ok'] else 'NOT OK'}, from {where}: "
+              f"{' '.join(e['cmd'] or [])} ({e['output'].strip()})")
+        if not e["ok"]:
+            print(f"          run {CMD} setup-venv to install numpy, matplotlib and Pillow")
+    else:
+        print(f"engine:   none found (SIMFILM_PYTHON is not set, {venv_dir()} does not exist). "
+              f"Run: {CMD} setup-venv")
     d = report["disk"]
     note = "" if d["ok"] and not d["warn"] else (" - below the minimum, new runs are refused" if not d["ok"]
                                                  else f" - below {d['warn_gb']:g} GB")
@@ -934,9 +989,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_info)
 
-    p = sub.add_parser("doctor", help="ffmpeg, the engine python, free disk")
+    p = sub.add_parser("doctor", help="ffmpeg, the engine python and where it came from, free disk")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("setup-venv", help="create the engine venv (numpy, matplotlib, Pillow) in "
+                                          "~/.local/share/simfilm/venv")
+    p.add_argument("--force", action="store_true", help="remove an existing venv first")
+    p.set_defaults(func=cmd_setup_venv)
 
     simrun.add_run_commands(KIT, sub)
     return parser

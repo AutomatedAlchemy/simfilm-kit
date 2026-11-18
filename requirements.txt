@@ -1,6 +1,7 @@
-# simfilm's main.py is stdlib only (Python 3.9+); nothing to install for it.
-# The worker runs under the engine python film-python, by default the shared
-# shared python (python3),
-# which has numpy, matplotlib and Pillow. SIMFILM_PYTHON names another one.
-# render needs ffmpeg and ffprobe with libx264 (Ubuntu package ffmpeg; /usr/bin/ffmpeg).
+# What main.py itself needs: cli-tools-kit, only for --install and --remove.
+# Everything else in main.py is standard library (Python 3.9 or newer).
 cli-tools-kit>=1.0,<2
+# The engine packages (numpy, matplotlib, Pillow) are in requirements-engine.txt.
+# `simfilm setup-venv` installs them into ~/.local/share/simfilm/venv. Tested with
+# numpy 2.2.6, matplotlib 3.10.5, Pillow 11.0.0.
+# render also needs ffmpeg and ffprobe with libx264 (system package, for example `apt install ffmpeg`).

@@ -412,7 +412,8 @@ def test_s8_new_fits_rects_to_the_fields(tmp_path):
             assert board.overlap(rects[i], rects[j]) == 0
 
 
-@pytest.mark.skipif(not Path(main.engine_python()).is_file(), reason="engine python not found")
+@pytest.mark.skipif(not (main.engine_python() and Path(main.engine_python()).is_file()),
+                    reason="engine python not found")
 def test_s8_preview_lists_warnings_as_checks(tmp_path, monkeypatch, capsys):
     pytest.importorskip("numpy")
     monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
