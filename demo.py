@@ -1,5 +1,5 @@
 """Three small synthetic film/ folders, one per source kind, following the contract in
-common.md: a diffusing profile, a coarsening field and PNG frames of a tensile bar with a
+`docs/film.md` of the simrun repository: a diffusing profile, a coarsening field and PNG frames of a tensile bar with a
 stress curve. Used by `simfilm demo` and by the tests. Runs under the engine python.
 """
 from __future__ import annotations

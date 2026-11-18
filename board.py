@@ -65,7 +65,7 @@ DRAFT_SIZE = (854, 480)
 DRAFT_FPS = 15
 MAX_FPS = 120
 MAX_FRAMES = 20000
-# Colour map names of matplotlib 3.10 (each also exists with the suffix "_r"). main.py has
+# Colour map names of matplotlib 3.10 and 3.11 (3.11 adds only okabe_ito, left out; each also exists with the suffix "_r"). main.py has
 # no matplotlib, so validation checks against this list before a run folder is made.
 CMAPS = frozenset("""
 Accent Blues BrBG BuGn BuPu CMRmap Dark2 GnBu Grays Greens Greys OrRd Oranges PRGn Paired

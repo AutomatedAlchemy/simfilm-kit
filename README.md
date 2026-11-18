@@ -3,7 +3,7 @@
 Makes videos from simulation runs: several runs side by side, with images and curves
 kept in step through one named quantity (time, strain, ...). It reads `film/` folders
 (a `frames.csv` plus PNG or `.npy` frames) as `meso-kit` and `lammps-kit render --frames`
-write them. The folder contract is `docs/common.md` in the `simrun` repository.
+write them. The folder contract is `docs/film.md` in the `simrun` repository.
 
 ## Example
 
