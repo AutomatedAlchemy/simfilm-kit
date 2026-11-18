@@ -5,20 +5,59 @@ kept in step through one named quantity (time, strain, ...). It reads `film/` fo
 (a `frames.csv` plus PNG or `.npy` frames) as `meso-kit` and `lammps-kit render --frames`
 write them. The folder contract is `docs/common.md` in the `simrun` repository.
 
+## Example
+
+[![Three synthetic runs side by side: a diffusion profile, Allen-Cahn coarsening and a tensile test, with two curves kept in step. Click for the full video.](docs/readme_demo.gif)](docs/readme_demo.mp4)
+
+The video is made from the three synthetic sources that `simfilm demo` writes: a diffusing
+concentration profile, a coarsening phase field and tensile-test frames. They have three
+different clocks, and the film runs them on one. The two curves below mark the current
+moment with a dot. The GIF is the full 10-second film at 720 px wide
+([docs/readme_demo.mp4](docs/readme_demo.mp4), 1280 x 720, 30 fps).
+
+The storyboard is [docs/readme_demo_board.json](docs/readme_demo_board.json). It was written
+by `simfilm new` for the three demo sources with `--lang en`, then edited (English labels,
+sync range 0 to 200, caption and footer text). To make the film again:
+
 ```bash
-python3 main.py demo                             # three synthetic sources to try it on
-python3 main.py new meso-kit:t-1 -o board.json   # one or more sources
-python3 main.py preview board.json -o sheet.png   # contact sheet
-python3 main.py render board.json --draft -o draft.mp4   # MP4, 480p; without --draft 1080p
-python3 main.py export-manim --help              # data for manim-kit's sim template
-python3 main.py --print-skill                    # the full command list
+simfilm demo                                              # the three demo sources
+simfilm preview docs/readme_demo_board.json -o sheet.png --n 6   # contact sheet, to check it
+simfilm render docs/readme_demo_board.json -o readme_demo.mp4    # 1280 x 720, 30 fps, libx264
 ```
 
-`main.py` and `board.py` use the standard library only. Rendering runs in an engine
-python with numpy, matplotlib and Pillow (`SIMFILM_PYTHON`) and needs `ffmpeg` with
-`libx264`. Runs go to `~/simfilm/runs/`. `simrun.py` is a byte copy of the template in
-the `simrun` repository.
+## Usage
 
-Tests: `python3 -m pytest` (offline, about 15 s).
+```bash
+simfilm doctor                                      # ffmpeg, the engine python, free disk
+simfilm new meso-kit:t-1 -o board.json              # a storyboard from one or more sources
+simfilm preview board.json -o sheet.png             # contact sheet
+simfilm render board.json --draft -o draft.mp4      # MP4, 480p; without --draft 1080p
+simfilm export-manim --help                         # data for manim-kit's sim template
+simfilm --print-skill                               # the full command list
+```
 
-Not published yet. Open points for a release are in the local `TODOS.md`. Licence: MIT.
+## Install
+
+```bash
+git clone <this repo> ~/simfilm && cd ~/simfilm
+pip install -r requirements.txt     # cli-tools-kit, for --install only
+python3 main.py setup-venv        # creates the engine venv, see below
+python3 main.py --install           # bash alias `simfilm` + Claude skill
+source ~/.bashrc
+simfilm doctor
+```
+
+`main.py` and `board.py` use the standard library only (Python 3.9 or newer). Rendering runs
+in an engine python with numpy, matplotlib and Pillow (Python 3.10 or newer). The engine is
+the python in `SIMFILM_PYTHON`, else the venv in `~/.local/share/simfilm/venv`.
+`simfilm setup-venv` creates that venv with the python it runs under and installs
+`requirements-engine.txt`.
+
+`render` and `doctor` need `ffmpeg` and `ffprobe` with `libx264` as system programs
+(`sudo apt install ffmpeg`). Runs go to `~/simfilm/runs/` (`SIMFILM_RUNS`).
+`simrun.py` is a byte copy of the template in the `simrun` repository.
+
+Tests: `python3 -m pytest -q -p no:cacheprovider` (offline, about 30 s; tests that need the
+engine skip when no engine python is found).
+
+Licence: MIT.

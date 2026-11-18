@@ -60,9 +60,9 @@ def diffusion_profile(folder, r: float = 0.4, snapshots: int = 61, nx: int = 201
     _write_csv(folder / "frames.csv", ["frame", "t"], [[i, f"{t:.6g}"] for i, t in enumerate(times)])
     _write_meta(folder, {
         "version": 1, "kit": "simfilm-demo", "run": name,
-        "title": f"explizit, r = {r:g}", "kind": "profile", "unit_t": "s", "sync_default": "t",
-        "columns": {"t": {"label": "Zeit", "unit": "s"}},
-        "field_label": "Konzentration c", "x_label": "x in µm"})
+        "title": f"explicit, r = {r:g}", "kind": "profile", "unit_t": "s", "sync_default": "t",
+        "columns": {"t": {"label": "time", "unit": "s"}},
+        "field_label": "concentration c", "x_label": "x in µm"})
     return folder
 
 
@@ -147,9 +147,9 @@ def tensile_frames(folder, frames: int = 41, size=(320, 240), name: str = "tensi
     _write_csv(folder / "curves.csv", ["t", "strain", "sigma_xx_GPa"],
                [[f"{e / rate:g}", f"{e:.6f}", f"{s:.5f}"] for e, s in zip(dense, stress(dense))])
     _write_meta(folder, {
-        "version": 1, "kit": "simfilm-demo", "run": name, "title": "Zugversuch (Demo)",
+        "version": 1, "kit": "simfilm-demo", "run": name, "title": "tensile test (demo)",
         "kind": "frames", "unit_t": "ps", "sync_default": "strain",
-        "columns": {"t": {"label": "Zeit", "unit": "ps"}, "strain": {"label": "Dehnung", "unit": ""}}})
+        "columns": {"t": {"label": "time", "unit": "ps"}, "strain": {"label": "strain", "unit": ""}}})
     return folder
 
 
