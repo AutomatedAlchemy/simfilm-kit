@@ -63,7 +63,7 @@ _STATE = {}
 
 
 def _init(params: dict, settings: dict) -> None:
-    if "comp" in _STATE:                  # built in the parent before the fork
+    if "comp" in _STATE:                  # the parent built it already
         return
     b, sources = load(params)
     _STATE["comp"] = film.Composer(b, settings["size"], sources,
@@ -168,13 +168,15 @@ def render(job: dict) -> None:
     if kept:
         print(f"resume: {kept} of {len(chunks)} chunks are done already", flush=True)
     t0 = time.time()
-    _init(params, settings)              # the fork below shares this figure with the workers
+    _init(params, settings)              # for the layout warnings; each pool worker builds its own
     warnings = warnings_for(params, _STATE["comp"])
     notes = []
     workers = min(nproc, len(todo)) if todo else 0
     if workers > 1:
         import multiprocessing as mp
-        ctx = mp.get_context("fork")
+        # spawn, not fork: a forked worker inherits the parent's FreeType state, and matplotlib
+        # 3.11 then fails with "too many hints" or "invalid outline". Each worker builds its own.
+        ctx = mp.get_context("spawn")
         tasks = [(ci, s, e, taus, params, settings, 1) for ci, s, e in todo]
         with ctx.Pool(workers, initializer=_init, initargs=(params, settings)) as pool:
             for note in pool.imap_unordered(_chunk, tasks):

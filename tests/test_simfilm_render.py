@@ -329,6 +329,44 @@ def test_render_resumes_from_chunks(tmp_path, runs, monkeypatch):
 
 
 @needs_engine
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg/ffprobe not installed")
+@pytest.mark.parametrize("workers", [2, 3])
+def test_render_with_several_workers(tmp_path, runs, monkeypatch, workers):
+    """Pool workers must build their own figure: a forked worker shared the parent's
+    FreeType state and matplotlib 3.11 failed with "too many hints" or "invalid outline"."""
+    monkeypatch.setenv("SIMFILM_CHUNK_S", "0.3334")
+    path = _two_field_board(tmp_path)
+    out = tmp_path / "multi.mp4"
+    assert main.main(["render", str(path), "--draft", "--np", str(workers), "-o", str(out)]) == 0
+    st, _ = _probe(out)
+    assert int(st["nb_read_frames"]) == 60
+    run = sorted(runs.iterdir())[-1]
+    assert json.loads((run / "render.json").read_text())["workers"] == workers
+
+
+def _two_field_board(tmp_path):
+    pytest.importorskip("numpy")
+    np = pytest.importorskip("numpy")
+    a = src.field_film(tmp_path, name="fa", times=(0.0, 4.0, 8.0), shape=(32, 32))
+    b2 = src.field_film(tmp_path, name="fb", times=(0.0, 4.0, 8.0), shape=(32, 32))
+    rng = np.random.default_rng(1)
+    for folder in (a, b2):                      # varying data, so the colour bar and ticks change
+        np.save(folder / "field.npy", rng.normal(size=(3, 32, 32)).astype(np.float32))
+    b = src.board_for([
+        {"id": "a", "kind": "field", "source": str(a), "rect": [0.05, 0.1, 0.4, 0.5],
+         "label": "Cahn-Hilliard, conserved order parameter c(x, y)"},
+        {"id": "b", "kind": "field", "source": str(b2), "rect": [0.55, 0.1, 0.4, 0.5],
+         "label": "Allen-Cahn, non-conserved order parameter phi(x, y)"},
+        {"id": "c", "kind": "curve", "source": str(a), "rect": [0.0, 0.62, 1.0, 0.3],
+         "curve": {"y": "L", "logy": True, "logx": False}}],
+        title="Phase field with a long title, two models side by side", duration_s=4, lang="de")
+    b["sync"].update({"from": 0.0, "to": 8.0})
+    path = tmp_path / "board2.json"
+    path.write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+@needs_engine
 def test_worker_refuses_a_changed_source(tmp_path, runs):
     path = _three_panel_board(tmp_path, duration_s=1)
     _, sources, rng = main.load_storyboard(path)

@@ -3,8 +3,8 @@
 `simfilm` (alias = skill name, capability `animate`) makes videos from simulation runs:
 several runs side by side, images and curves kept in step through one named quantity
 (time, strain, ...). It reads the `film/` folders that meso-kit, lammps-kit (`render
---frames`) and em-kit write. Contract of the `film/` folder: `docs/common.md` in the
-simrun repository.
+--frames`) and em-kit write. Contract of the `film/` folder: `docs/film.md` in the
+simrun repository (`docs/common.md` only links to it).
 
 ## Files
 
@@ -44,8 +44,9 @@ simrun repository.
   sources in one curve panel), `label`, `marker`, `legend_loc` in `curve`, `legend_loc` in
   `profile`, `at`, `series`, `x_range` in a guide, top-level `end_note`, `lang`, `readout`,
   `sync.mixed_units`. Unknown fields
-  are refused with their name. `field.cmap` (and a meta.json `cmap`) must be a matplotlib
-  3.10 colour map name (`board.CMAPS`, also with `_r`).
+  are refused with their name. `field.cmap` (and a meta.json `cmap`) must be a colour map name
+  that exists in matplotlib 3.10 and later (`board.CMAPS`, also with `_r`). `okabe_ito`, new in
+  3.11, is left out because `requirements-engine.txt` allows 3.10.
 - Units: the sync column's unit per source is meta.json `columns[q].unit`, for `t` also
   `unit_t`. Two different non-empty units are refused (the message lists each source with
   its unit) unless `sync.mixed_units` is true (`new --mixed-units`); then the τ readout
@@ -58,7 +59,7 @@ simrun repository.
 - Default range: from the smallest first value to the largest last value over all panels.
   A source that ends earlier holds its last frame and shows `end_note` (default
   `board.END_NOTES[lang]`). `lang` de: decimal comma in readout, axes and colour bars.
-- curves.csv (common.md): first column `t`; empty cell = NaN, not drawn. A sync
+- curves.csv (`docs/film.md` of simrun): first column `t`; empty cell = NaN, not drawn. A sync
   column only frames.csv has is interpolated over `t` (`Film.curve_columns`). meta.json
   `curve_default` picks `new`'s y, `field_values` turns off blending and gives a colour bar
   of one patch per value, `note` is shown by `info`. `new`: profile ylim from meta
@@ -77,7 +78,7 @@ simrun repository.
   then cut; the footer shrinks to 11 pt, then is cut (measured once at build time).
   Panels in one row get one label band (`extra_top`). Guides (lw 1.2, darker shade, gaps
   9.6 pt) are clipped to the axis limits; labels take the end side covering fewest curves.
-- Render: the composer is built before the worker pool forks; raw RGB into `libx264 -crf
+- Render: the parent builds one composer for the layout warnings; each pool worker (spawn, not fork, because forked workers broke matplotlib 3.11 text rendering) builds its own; raw RGB into `libx264 -crf
   18 -pix_fmt yuv420p` in 5 s chunks (`SIMFILM_CHUNK_S`), up to `--np` workers, joined with
   `concat -c copy`. Resume keeps chunks with `.mp4` and matching `.json` note.
 - `-o`: checked before the run folder is made; copied after collect (post_collect); a
