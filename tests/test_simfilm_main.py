@@ -128,6 +128,15 @@ def test_render_without_ffmpeg_says_so(tmp_path, monkeypatch, capsys):
     assert "ffmpeg and ffprobe are needed" in capsys.readouterr().err
 
 
+def test_runs_root_in_a_synced_folder_is_refused(tmp_path, monkeypatch, capsys):
+    synced = tmp_path / "sync"
+    (synced / ".stfolder").mkdir(parents=True)
+    monkeypatch.setenv("SIMFILM_RUNS", str(synced / "runs"))
+    assert main.main(["demo"]) == 1
+    assert "synced folder" in capsys.readouterr().err
+    assert not (synced / "runs").exists()
+
+
 # ── -o targets, copy errors, help text, render checks ──────────────────────
 
 def test_output_target_is_checked_before_a_run(tmp_path, monkeypatch, capsys):
