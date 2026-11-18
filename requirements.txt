@@ -3,3 +3,4 @@
 # shared python (python3),
 # which has numpy, matplotlib and Pillow. SIMFILM_PYTHON names another one.
 # render needs ffmpeg and ffprobe with libx264 (Ubuntu package ffmpeg; /usr/bin/ffmpeg).
+cli-tools-kit>=1.0,<2
