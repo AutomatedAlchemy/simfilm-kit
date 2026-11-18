@@ -422,6 +422,11 @@ def test_slow_skill_commands_run_literally(tmp_path, monkeypatch):
     """Every command line in the skill text, run as written through sh."""
     monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
     monkeypatch.setenv("SIMFILM_MIN_FREE_GB", "0")
+    shim = tmp_path / "bin" / main.CMD                    # the command works without an install
+    shim.parent.mkdir()
+    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{src.KIT_DIR / "main.py"}" "$@"\n')
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{os.environ['PATH']}")
     lines = [ln for ln in main.SKILL_MD_CONTENT.splitlines() if ln.startswith(main.CMD + " ")]
     assert len(lines) >= 9
     for line in lines:
