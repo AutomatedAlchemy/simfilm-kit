@@ -12,6 +12,7 @@ simrun repository (`docs/common.md` only links to it).
 |---|---|---|
 | `main.py` | any python 3.9+, stdlib only | CLI, `--advertise` guard first, skill text, source resolution, simrun calculations |
 | `board.py` | both sides, stdlib only | storyboard validation, τ mapping, frame choice, film-folder reader, `new` layout |
+| `video.py` | kit side, stdlib only | `import-video`: ffprobe, frame plan, ffmpeg decode, frames.csv/meta.json/curves.csv |
 | `film.py` | engine | matplotlib composer (one figure, artists updated per frame), contact sheet |
 | `worker.py` | engine | jobs `render`, `preview`, `export-manim`, `demo` in a run folder |
 | `demo.py` | engine | three synthetic sources: diffusing profile, coarsening field, tensile PNG frames |
@@ -26,12 +27,14 @@ simrun repository (`docs/common.md` only links to it).
   it runs under and installs `requirements-engine.txt` (lower bounds = tested versions). The
   test suite passes without the venv; the tests that need the engine skip.
 - `ffmpeg`/`ffprobe` with `libx264` (override `SIMFILM_FFMPEG`/`SIMFILM_FFPROBE`); only
-  `render` needs them. `doctor` checks all of this and says which engine it found.
+  `render` and `import-video` need them (`import-video`: ffmpeg 5.1 or newer for
+  `-fps_mode`, no engine python). `doctor` checks all of this and says which engine it found.
 
 ## Contracts
 
 - Runs: `~/simfilm/runs/<calc>-N/` (env `SIMFILM_RUNS`), handled by simrun. `render`,
-  `preview`, `export-manim` and `demo` write a run; `new` and `info` only read.
+  `preview`, `export-manim` and `demo` write a run; `import-video` writes the run folder
+  given by `-o`; `new` and `info` only read.
 - Sources are read in place, never copied. Each is recorded in `job.json` `parents` with
   `film_dir`, `frames_csv_sha256`, and `result_sha256` when the source is a run. The
   worker refuses a source whose `frames.csv` changed after prepare.
@@ -83,6 +86,19 @@ simrun repository (`docs/common.md` only links to it).
   `concat -c copy`. Resume keeps chunks with `.mp4` and matching `.json` note.
 - `-o`: checked before the run folder is made; copied after collect (post_collect); a
   failed copy gives `copy_error` in result.json, the output stays in the run folder.
+- import-video (inline calculation, `video.py`): writes the run folder named by `-o`, not one
+  in the runs root. It holds what `simrun.resolve_run` and `find_film_dir` need: `job.json`
+  (kit simfilm, calculation `import-video`, the keys of an inline run, `params.video`),
+  `STATUS` `done`, `result.json` written by `simrun.collect` with `outputs.film_dir = "film"`,
+  plus `simrun.py` and empty `inputs/` and `tmp/`. `collect RUN_DIR` reruns its checks;
+  `resume` refuses (inline). `-o` in a synced folder (`simrun.sync_reason`) exits 2. Clock:
+  frame n of the file (decode order, `-fps_mode passthrough` plus a `select` on `n`) has t
+  = n / capture_fps − t0; `--start`/`--end` are inclusive on that clock; `--t0-frame` gives
+  t0 = N / capture_fps. frames.csv `frame,t,source_frame,file`; meta.json has only contract
+  fields (`note` says the sampling); source name, capture and container fps, frame range,
+  every, crop and t0 are in result.json `video`. curves.csv: input t minus t0, other cells
+  copied as text. Bad input exits 2 (`video.VideoError`, message names the option); a
+  non-empty `-o` needs `--force`, which replaces `film/` and the run files only.
 - export-manim: `u` in [−0.6, 0.6] (symmetric about 0 when both signs, else min..max);
   `t_slow` default 35 % and 65 % of t; `curve_*` from curves.csv (`--curve`), else frames.csv,
   else the field mean; `solid` from mask.npy. Rows of `u` and `solid` are flipped for manim.
@@ -96,6 +112,8 @@ simrun repository (`docs/common.md` only links to it).
   differing > 10 %), `fill_ID` (drawing < 60 % of the rect), `title_cut`, `caption_cut_N`,
   `footer_cut`, `glyph_missing` (matplotlib's missing-glyph warnings during the build),
   `guide_hidden_ID_I`.
+- import-video: `frames`, `files_ok`, `t_first`, `t_last` (within half a capture frame),
+  `width`, `height`.
 - preview: `tiles`. export-manim: `keys_match`, `u_min`, `u_max`, `t_slow_order`.
   demo: frames and file checks per source.
 

@@ -33,8 +33,17 @@ simfilm new meso-kit:t-1 -o board.json              # a storyboard from one or m
 simfilm preview board.json -o sheet.png             # contact sheet
 simfilm render board.json --draft -o draft.mp4      # MP4, 480p; without --draft 1080p
 simfilm export-manim --help                         # data for manim-kit's sim template
+simfilm import-video drop.mp4 --capture-fps 240 -o ~/simfilm/runs/drop-1   # a measured video as a source
 simfilm --print-skill                               # the full command list
 ```
+
+`import-video` splits a measured video (for example a phone slow-motion clip) into a
+`film/` folder of kind `frames` inside a run folder, so it can stand next to simulation
+runs. Every decoded frame counts, and frame n has the real time n / `--capture-fps`; the
+frame rate stored in the file is not used, because a 240 fps clip often plays at 30 fps.
+`--start`, `--end`, `--every`, `--crop`, `--t0` or `--t0-frame` (time zero, for example
+the impact) and `--curves track.csv` (tracked positions on the same clock) are optional.
+It needs ffmpeg 5.1 or newer and ffprobe, but no engine python.
 
 ## Install
 
@@ -54,7 +63,7 @@ the python in `SIMFILM_PYTHON`, else the venv in `~/.local/share/simfilm/venv`.
 `requirements-engine.txt`.
 
 `render` and `doctor` need `ffmpeg` and `ffprobe` with `libx264` as system programs
-(`sudo apt install ffmpeg`). Runs go to `~/simfilm/runs/` (`SIMFILM_RUNS`).
+(`sudo apt install ffmpeg`). `import-video` needs ffmpeg 5.1 or newer and `ffprobe`. Runs go to `~/simfilm/runs/` (`SIMFILM_RUNS`).
 `simrun.py` has the same bytes as the template in the `simrun` repository.
 
 Tests: `python3 -m pytest -q -p no:cacheprovider` (offline, about 30 s; tests that need the

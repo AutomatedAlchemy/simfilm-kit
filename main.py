@@ -47,7 +47,7 @@ CMD = "simfilm"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Make videos from simulation runs with simfilm — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4 (draft 480p or final 1080p), look at a contact sheet of the film without playing it, inspect a film/ folder, or export a field run for manim-kit's sim template. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
+description: Make videos from simulation runs with simfilm — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4 (draft 480p or final 1080p), look at a contact sheet of the film without playing it, inspect a film/ folder, export a field run for manim-kit's sim template, or import a measured slow-motion video as a source on its real time scale. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder", "put my 240 fps slow-motion clip next to the simulation"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern", "Zeitlupenvideo neben die Simulation". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
 ---
 
 # simfilm: videos from simulation runs
@@ -56,7 +56,8 @@ Commands are shown as the `simfilm` alias (`python3 main.py` in the kit folder w
 is not loaded). The engine python for render and preview is the python in `SIMFILM_PYTHON`, else
 the venv at `~/.local/share/simfilm/venv`; when `doctor` finds neither, run `simfilm setup-venv`
 once. Render, preview, export-manim and demo each write a run folder in
-`~/simfilm/runs/` (env `SIMFILM_RUNS`); `new` and `info` only read.
+`~/simfilm/runs/` (env `SIMFILM_RUNS`); `import-video` writes the run folder named by `-o`;
+`new` and `info` only read.
 
 ## Commands
 
@@ -219,6 +220,42 @@ and is drawn at the bottom; or
 t, the unit in each column name (`sigma_xx_GPa`). An empty cell is a value that was not
 computed (NaN) and is not drawn. `info` prints `note`, `curve_default` and `field_values`.
 
+## Measured videos (import-video)
+
+A measured video (a phone slow-motion clip, a high-speed camera file) becomes a source
+like a kit run. `import-video` needs ffmpeg 5.1 or newer and ffprobe, no engine python:
+
+    {CMD} import-video drop.mp4 --capture-fps 240 -o ~/simfilm/runs/drop-1
+    {CMD} import-video drop.mp4 --capture-fps 240 --start 0.5 --end 1.5 --every 2 --t0-frame 300 --crop 720:720:180:400 --curves track.csv -o ~/simfilm/runs/drop-2
+    {CMD} new simfilm:drop-2 meso-kit:last -o board.json
+
+- It writes `RUN_DIR/film/` (kind `frames`: `frame_00000.png ...`, `frames.csv` with
+  `frame,t,source_frame,file`, `meta.json` with a `note` on the sampling) and around it the
+  files of a simrun run: `job.json` (kit simfilm, calculation `import-video`), `STATUS`
+  `done`, `result.json` with the output role `film_dir`, `simrun.py`, empty `inputs/` and
+  `tmp/`. So `RUN_DIR` works for `info`, `new`, `render` and as a parent for `--from`. In
+  `~/simfilm/runs/` it is also `simfilm:NAME`. Like every run folder it must not lie in a
+  synced folder.
+- Clock: every decoded frame counts, in decode order, whatever its container timestamp is
+  (ffmpeg `-fps_mode passthrough`: a variable frame rate file neither drops nor duplicates
+  frames). Frame n of the file has the real time n / `--capture-fps`. The frame rate in the
+  file (often 30 for a 240 fps clip) is not used; result.json records it as
+  `container_fps`.
+- `--start S`, `--end S`: real-time seconds from frame 0 (not player time); the kept range
+  includes both ends. `--every N` keeps every Nth frame of the range, each with its own
+  real time. `--t0 S` (real-time seconds) or `--t0-frame N` (frame number in the file)
+  becomes t = 0, so t is negative before the event; use it to put a measured impact in
+  step with a simulated one. Only one of the two.
+- `--crop W:H:X:Y`: pixels of the picture as a player shows it (after rotation).
+- `--curves CSV`: a first column `t` (seconds from the first frame of the video, real
+  time, not decreasing) and any other columns (unit in the name: `x_mm`, `v_m_s`). It is
+  copied to `film/curves.csv` with t0 subtracted from t; other cells stay as they are.
+- result.json `video`: source file name (no folder), capture and container fps, frames in
+  the file, first and last frame, every, crop, t0, size. Checks: `frames`, `files_ok`,
+  `t_first`, `t_last`, `width`, `height`.
+- Bad input exits 2 and names the option. A non-empty `RUN_DIR` is refused unless
+  `--force`, which replaces `film/` and the run files and keeps other files.
+
 ## export-manim
 
 `export-manim SRC -o DIR [--slow A B] [--curve COLUMN]` writes `DIR/<run>.npz` with the keys
@@ -255,6 +292,7 @@ if "--advertise" in sys.argv:
 import argparse  # noqa: E402
 import hashlib  # noqa: E402
 import importlib.util  # noqa: E402
+import math  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
@@ -297,6 +335,15 @@ def engine_source():
 
 def engine_python():
     return engine_source()[0]
+
+
+def _usable_tool(path) -> bool:
+    """True when path is an executable file, or a name found on PATH."""
+    if not path:
+        return False
+    if os.sep in str(path):
+        return os.path.isfile(path) and os.access(path, os.X_OK)
+    return shutil.which(path) is not None
 
 
 def find_tool(name: str):
@@ -379,6 +426,7 @@ KIT = simrun.Kit(
 )
 simrun.load_package(KIT)
 from simfilm import board  # noqa: E402
+from simfilm import video  # noqa: E402
 
 BoardError = board.BoardError
 DETACH_HELP = f"start in the background; then {CMD} wait RUN && {CMD} collect RUN"
@@ -653,6 +701,53 @@ KIT.register(simrun.Calculation("demo", prepare_demo, collect_demo, format=forma
                                 description="three synthetic film sources"))
 
 
+def prepare_import_video(run_dir, params, host, np):
+    raise simrun.SimrunError("import-video writes its run folder itself: "
+                             f"{CMD} import-video IN --capture-fps FPS -o RUN_DIR")
+
+
+def collect_import_video(run_dir, job):
+    """Checks of an import-video folder; also what `collect RUN_DIR` reruns."""
+    v = job["params"]["video"]
+    checks = []
+    try:
+        f = board.Film(Path(run_dir) / "film")
+        problems = f.files_ok()
+        t = f.sync_values("t")
+        size = list(board.png_size(f.dir / "frame_00000.png"))
+    except (BoardError, OSError) as exc:
+        problems, t, size, f = [str(exc)], [], [None, None], None
+    half = 0.5 / v["capture_fps"]
+    checks.append(simrun.check("frames", f.n if f else None, lo=v["frames"], hi=v["frames"]))
+    checks.append(simrun.check("files_ok", len(problems), lo=0, hi=0, note="; ".join(problems[:3])))
+    checks.append(simrun.check("t_first", t[0] if t else None, "s",
+                               lo=v["t_first"] - half, hi=v["t_first"] + half))
+    checks.append(simrun.check("t_last", t[-1] if t else None, "s",
+                               lo=v["t_last"] - half, hi=v["t_last"] + half))
+    checks.append(simrun.check("width", size[0], "px", lo=v["width"], hi=v["width"]))
+    checks.append(simrun.check("height", size[1], "px", lo=v["height"], hi=v["height"]))
+    return {"outputs": {"film_dir": "film"}, "video": v, "checks": checks}
+
+
+def format_import_video(result):
+    v = result.get("video") or {}
+    run_dir = result["run_dir"]
+    lines = [f"film: {Path(run_dir) / 'film'}",
+             f"  {v.get('frames')} frames of {v.get('source')} (frames {v.get('first_frame')} to "
+             f"{v.get('last_frame')}, every {v.get('every')}), t from {v.get('t_first'):g} to "
+             f"{v.get('t_last'):g} s at {v.get('capture_fps'):g} fps capture",
+             f"checks: {result.get('checks_summary')}"]
+    bad = [c for c in result.get("checks") or [] if c.get("status") == "fail"]
+    lines += [f"  fail: {c['name']} = {c['value']} {c.get('note') or ''}".rstrip() for c in bad]
+    lines.append(f"next: {CMD} info {run_dir}; {CMD} new {run_dir} -o board.json")
+    return "\n".join(lines)
+
+
+KIT.register(simrun.Calculation("import-video", prepare_import_video, collect_import_video,
+                                format=format_import_video, inline=True,
+                                description="a measured video as a film/ folder of kind frames"))
+
+
 # ── commands ────────────────────────────────────────────────────────────────
 
 def chunk_seconds() -> float:
@@ -779,6 +874,126 @@ def cmd_export_manim(args) -> int:
 def cmd_demo(args) -> int:
     args.np = None
     result = simrun.run_calculation(KIT, "demo", {}, args)
+    return simrun.result_exit_code(result)
+
+
+RUN_ENTRIES = ("film", simrun.JOB_FILE, simrun.RESULT_FILE, simrun.STATUS_FILE, simrun.SIMRUN_FILE,
+               simrun.INPUTS_DIR, simrun.TMP_DIR)
+
+
+def _remove_entries(folder: Path, names) -> None:
+    for name in names:
+        p = folder / name
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p)
+        elif p.exists() or p.is_symlink():
+            p.unlink()
+
+
+def cmd_import_video(args) -> int:
+    try:
+        return _import_video(args)
+    except video.VideoError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+def _import_video(args) -> int:
+    src = Path(args.input).expanduser()
+    if not src.is_file():
+        raise video.VideoError(f"IN {args.input}: no such file")
+    fps = args.capture_fps
+    if not (math.isfinite(fps) and fps > 0):
+        raise video.VideoError(f"--capture-fps {fps:g}: must be a number above 0")
+    for opt, value in (("--start", args.start), ("--end", args.end)):
+        if value is not None and not (math.isfinite(value) and value >= 0):
+            raise video.VideoError(f"{opt} {value:g}: must be seconds at or after the first frame (>= 0)")
+    if args.start is not None and args.end is not None and args.end <= args.start:
+        raise video.VideoError(f"--end {args.end:g}: must be after --start {args.start:g}")
+    if args.every < 1:
+        raise video.VideoError(f"--every {args.every}: must be 1 or more")
+    if args.t0 is not None and not math.isfinite(args.t0):
+        raise video.VideoError(f"--t0 {args.t0}: must be a finite number of seconds")
+    crop = video.parse_crop(args.crop) if args.crop else None
+    curves = video.read_curves(Path(args.curves).expanduser()) if args.curves else None
+    out = Path(args.output).expanduser().resolve()
+    reason = simrun.sync_reason(out)
+    if reason:
+        raise video.VideoError(f"-o {args.output}: {out} is in a synced folder ({reason}). Like every "
+                               f"simrun run folder, RUN_DIR must lie outside synced folders; choose for "
+                               f"example {KIT.runs_root() / out.name}")
+    try:
+        simrun.check_name(out.name, "run folder name")
+    except simrun.SimrunError as exc:
+        raise video.VideoError(f"-o {args.output}: {exc}") from None
+    if out.exists() and not out.is_dir():
+        raise video.VideoError(f"-o {args.output}: {out} is a file")
+    if out.is_dir() and any(out.iterdir()) and not args.force:
+        raise video.VideoError(f"-o {args.output}: {out} exists and is not empty; pass --force to "
+                               f"replace its film/ and run files")
+    ffmpeg, ffprobe = find_tool("ffmpeg"), find_tool("ffprobe")
+    if not _usable_tool(ffmpeg) or not _usable_tool(ffprobe):
+        raise BoardError("import-video needs ffmpeg and ffprobe (sudo apt install ffmpeg, or set "
+                         "SIMFILM_FFMPEG and SIMFILM_FFPROBE to working programs)")
+    try:
+        info = video.probe(ffprobe, src)
+    except OSError as exc:
+        raise BoardError(f"import-video cannot run ffprobe ({ffprobe}): {exc}") from None
+    p = video.plan(info["frames_in_file"], fps, args.start, args.end, args.every, args.t0, args.t0_frame)
+    if crop and (crop[0] + crop[2] > info["width"] or crop[1] + crop[3] > info["height"]):
+        raise video.VideoError(f"--crop {args.crop}: the picture is {info['width']} x {info['height']} "
+                               f"pixels; X + W and Y + H must stay inside it")
+    width, height = (crop[0], crop[1]) if crop else (info["width"], info["height"])
+    v = {"source": src.name, "capture_fps": fps, "container_fps": info["container_fps"],
+         "frames_in_file": info["frames_in_file"], "rotation": info["rotation"],
+         "first_frame": p["first_frame"], "last_frame": p["last_frame"], "every": p["every"],
+         "frames": len(p["kept"]), "crop": crop, "width": width, "height": height,
+         "start": args.start, "end": args.end, "t0": p["t0"], "t0_frame": p["t0_frame"],
+         "t_first": video.frame_time(p["kept"][0], fps, p), "t_last": video.frame_time(p["kept"][-1], fps, p),
+         "curves": Path(args.curves).name if args.curves else None}
+
+    if args.force and out.is_dir():
+        _remove_entries(out, RUN_ENTRIES)
+    made_out = not out.exists()
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        (out / simrun.INPUTS_DIR).mkdir()
+        (out / simrun.TMP_DIR).mkdir()
+        shutil.copy2(SCRIPT_DIR / simrun.SIMRUN_FILE, out / simrun.SIMRUN_FILE)
+        build = out / simrun.TMP_DIR / "film"
+        build.mkdir()
+        print(f"decoding {src.name}: {info['frames_in_file']} frames, keeping {v['frames']} ...", file=sys.stderr)
+        try:
+            written = video.extract(ffmpeg, src, build, p, crop)
+        except (OSError, RuntimeError) as exc:
+            raise BoardError(f"import-video: ffmpeg ({ffmpeg}) failed: {exc}") from None
+        files = [f"frame_{i:05d}.png" for i in range(len(p["kept"]))]
+        if written != len(files) or not all((build / name).is_file() for name in files):
+            raise simrun.SimrunError(f"ffmpeg wrote {written} frames of {src.name}; {len(files)} were expected")
+        video.write_film(build, out.name, src.name, fps, p, files, curves)
+        os.replace(build, out / "film")
+        host = simrun.host_settings(KIT, None)
+        job = {"kit": KIT.name, "kit_version": KIT.version, "simrun": simrun.SIMRUN_VERSION,
+               "calculation": "import-video", "run": out.name, "created": simrun.now_iso(),
+               "host": "local", "host_settings": host, "hostname": host["hostname"],
+               "prepared_on": host["hostname"], "np": 1,
+               "params": {"video": v}, "inputs": [], "parents": [], "seed": None,
+               "argv": [str(a) for a in sys.argv], "steps": [], "engines": {}}
+        simrun.write_json(out / simrun.JOB_FILE, job)
+        simrun.write_text(out / simrun.STATUS_FILE, "done\n")
+        result = simrun.collect(KIT, out)
+    except BaseException:
+        _remove_entries(out, RUN_ENTRIES)
+        if made_out:
+            try:
+                out.rmdir()
+            except OSError:
+                pass
+        raise
+    if args.json:
+        print(json.dumps(result, indent=1, ensure_ascii=False))
+    else:
+        print(format_import_video(result))
     return simrun.result_exit_code(result)
 
 
@@ -984,6 +1199,48 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", help="run folder name")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_demo)
+
+    p = sub.add_parser(
+        "import-video", help="a measured (slow-motion) video as a run folder with a film/ of kind frames",
+        description="Split a measured video into RUN_DIR/film/ (kind frames: frame_*.png, frames.csv, "
+                    "meta.json) plus job.json, STATUS and result.json with the output role film_dir, so "
+                    "RUN_DIR is a source for new/info/render and a parent for --from. Every decoded frame "
+                    "counts, in decode order, whatever its container timestamp is (ffmpeg -fps_mode "
+                    "passthrough, so a variable frame rate file neither drops nor duplicates frames). "
+                    "Frame n of the file has the real time n / capture_fps; the frame rate stored in the "
+                    "file is not used. --start, --end and --t0 are seconds on that clock (not player "
+                    "time). t in frames.csv is that time minus t0, so it can be negative before the "
+                    "event. Needs ffmpeg 5.1 or newer and ffprobe (SIMFILM_FFMPEG, SIMFILM_FFPROBE), no "
+                    "engine python. Bad input exits 2.")
+    p.add_argument("input", metavar="IN", help="the video file (mp4, mov, mkv, ...)")
+    p.add_argument("--capture-fps", type=float, required=True, metavar="FPS",
+                   help="frames per second at capture (e.g. 240 for a phone slow-motion clip that "
+                        "plays at 30 fps)")
+    p.add_argument("--start", type=float, metavar="S",
+                   help="first kept frame: the first at or after S seconds of real time from frame 0")
+    p.add_argument("--end", type=float, metavar="S",
+                   help="last kept frame: the last at or before S seconds of real time from frame 0")
+    p.add_argument("--every", type=int, default=1, metavar="N",
+                   help="keep every Nth frame of the range, from the first; t stays the real time "
+                        "of each kept frame (default 1)")
+    p.add_argument("--crop", metavar="W:H:X:Y", help=f"cut out a rectangle: {video.CROP_HELP}")
+    zero = p.add_mutually_exclusive_group()
+    zero.add_argument("--t0", type=float, metavar="S",
+                      help="real time in seconds (from frame 0) that becomes t = 0, e.g. the impact")
+    zero.add_argument("--t0-frame", type=int, metavar="N",
+                      help="frame number in the file (from 0, every frame counted) that becomes t = 0")
+    p.add_argument("--curves", metavar="CSV",
+                   help="copy a csv with a first column t (seconds from the first frame of IN, real "
+                        "time, not decreasing) into film/curves.csv; t0 is subtracted from t, the other "
+                        "columns are copied as they are (put the unit in each name: x_mm, v_m_s)")
+    p.add_argument("-o", "--output", required=True, metavar="RUN_DIR",
+                   help="run folder to write; it must lie outside synced folders. Inside "
+                        "~/simfilm/runs/ it is also found as simfilm:NAME")
+    p.add_argument("--force", action="store_true",
+                   help="write into a non-empty RUN_DIR: replaces film/, job.json, result.json, STATUS, "
+                        "simrun.py, inputs/ and tmp/; other files stay")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_import_video)
 
     p = sub.add_parser("info", help="what a film folder holds")
     p.add_argument("source", metavar="SRC")
