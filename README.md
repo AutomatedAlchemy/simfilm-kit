@@ -3,7 +3,7 @@
 Makes videos from simulation runs: several runs side by side, with images and curves
 kept in step through one named quantity (time, strain, ...). It reads `film/` folders
 (a `frames.csv` plus PNG or `.npy` frames) as `meso-kit` and `lammps-kit render --frames`
-write them. The folder contract is `docs/film.md` in the `simrun` repository.
+write them. The folder contract is [docs/film.md](docs/film.md).
 
 ## Example
 
@@ -64,7 +64,7 @@ the python in `SIMFILM_PYTHON`, else the venv in `~/.local/share/simfilm/venv`.
 
 `render` and `doctor` need `ffmpeg` and `ffprobe` with `libx264` as system programs
 (`sudo apt install ffmpeg`). `import-video` needs ffmpeg 5.1 or newer and `ffprobe`. Runs go to `~/simfilm/runs/` (`SIMFILM_RUNS`).
-`simrun.py` has the same bytes as the template in the `simrun` repository.
+`simrun.py` is the simrun template, the same file in every kit.
 
 Tests: `python3 -m pytest -q -p no:cacheprovider` (offline, about 30 s; tests that need the
 engine skip when no engine python is found).
