@@ -28,7 +28,7 @@ simfilm-kit render docs/readme_demo_board.json -o readme_demo.mp4    # 1280 x 72
 
 ```bash
 simfilm-kit doctor                                      # ffmpeg, the engine python, free disk
-simfilm-kit new mykit:t-1 -o board.json              # a storyboard from one or more sources
+simfilm-kit new ./runs/t-1 -o board.json              # a storyboard from one or more sources
 simfilm-kit preview board.json -o sheet.png             # contact sheet
 simfilm-kit render board.json --draft -o draft.mp4      # MP4, 480p; without --draft 1080p
 simfilm-kit export-manim --help                         # arrays for a Manim scene

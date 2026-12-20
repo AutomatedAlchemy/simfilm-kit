@@ -2,6 +2,6 @@
 # Everything else in main.py is standard library (Python 3.9 or newer).
 cli-tools-kit>=1.10.1,<2
 # The engine packages (numpy, matplotlib, Pillow) are in requirements-engine.txt.
-# `simfilm setup-venv` installs them into ~/.local/share/simfilm/venv. Tested with
+# `simfilm-kit setup-venv` installs them into ~/.local/share/simfilm/venv. Tested with
 # numpy 2.2.6, matplotlib 3.10.5, Pillow 11.0.0.
 # render also needs ffmpeg and ffprobe with libx264 (system package, for example `apt install ffmpeg`).
