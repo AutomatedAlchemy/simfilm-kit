@@ -47,7 +47,7 @@
    ],
    "label": "Worum es geht",
    "text": {
-    "body": "Allen-Cahn: nicht erhaltener Ordnungsparameter, L ~ t^(1/2).\nCahn-Hilliard: erhaltene Konzentration, L ~ t^(1/3).\nDieses Drehbuch nutzt die Demo-Quellen: erst `simfilm-kit demo`, dann `simfilm-kit preview` oder `simfilm render`."
+    "body": "Allen-Cahn: nicht erhaltener Ordnungsparameter, L ~ t^(1/2).\nCahn-Hilliard: erhaltene Konzentration, L ~ t^(1/3).\nDieses Drehbuch nutzt die Demo-Quellen: erst `simfilm-kit demo`, dann `simfilm-kit preview` oder `simfilm-kit render`."
    }
   },
   {
