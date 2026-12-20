@@ -22,16 +22,16 @@ SCRIPT_PATH = Path(__file__).resolve()
 SCRIPT_DIR = SCRIPT_PATH.parent
 PACKAGE = "simfilm"
 KIT_VERSION = "0.1.0"
-SKILL_NAME = "simfilm"
+SKILL_NAME = "simfilm-kit"
 SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
 SKILL_FILE = SKILL_DIR / "SKILL.md"
 ENGINE_REQUIREMENTS = SCRIPT_DIR / "requirements-engine.txt"
 
 METADATA = {
-    "name": "simfilm",
+    "name": "simfilm-kit",
     "capability": "animate",
     "domain": "simulation",
-    "desktop_file": "simfilm.desktop",
+    "desktop_file": "simfilm-kit.desktop",
     "icon": "video-x-generic",
     "desc": "Videos from simulation runs: several runs side by side, images and curves kept in step "
             "through one named quantity (time, strain); storyboard JSON, contact sheets, MP4 via ffmpeg, "
@@ -39,22 +39,24 @@ METADATA = {
     "terminal": True,
     "args": [],
     "tags": ["CLI"],
-    "alias": "simfilm",
+    "alias": "simfilm-kit",
     "skill_name": SKILL_NAME,
+    # The names before 2026-12-20: the install retires the old alias and skill.
+    "replaces": ["simfilm"],
 }
 
-CMD = "simfilm"
+CMD = "simfilm-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Make videos from simulation runs with simfilm — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4 (draft 480p or final 1080p), look at a contact sheet of the film without playing it, inspect a film/ folder, export a field run for manim-kit's sim template, or import a measured slow-motion video as a source on its real time scale. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder", "put my 240 fps slow-motion clip next to the simulation"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern", "Zeitlupenvideo neben die Simulation". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
+description: Make videos from simulation runs with simfilm-kit — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4 (draft 480p or final 1080p), look at a contact sheet of the film without playing it, inspect a film/ folder, export a field run for manim-kit's sim template, or import a measured slow-motion video as a source on its real time scale. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder", "put my 240 fps slow-motion clip next to the simulation"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern", "Zeitlupenvideo neben die Simulation". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
 ---
 
-# simfilm: videos from simulation runs
+# simfilm-kit: videos from simulation runs
 
-Commands are shown as the `simfilm` alias (`python3 main.py` in the kit folder where the alias
+Commands are shown as the `simfilm-kit` alias (`python3 main.py` in the kit folder where the alias
 is not loaded). The engine python for render and preview is the python in `SIMFILM_PYTHON`, else
-the venv at `~/.local/share/simfilm/venv`; when `doctor` finds neither, run `simfilm setup-venv`
+the venv at `~/.local/share/simfilm/venv`; when `doctor` finds neither, run `simfilm-kit setup-venv`
 once. Render, preview, export-manim and demo each write a run folder in
 `~/simfilm/runs/` (env `SIMFILM_RUNS`); `import-video` writes the run folder named by `-o`;
 `new` and `info` only read.
@@ -1102,7 +1104,28 @@ def cmd_doctor(args) -> int:
 
 # ── skill and alias ─────────────────────────────────────────────────────────
 
+LEGACY_SKILL_DIRS = [Path.home() / ".claude" / "skills" / "simfilm"]   # before 2026-12-20
+
+
+def _prune_legacy_skill_dirs() -> None:
+    """Remove the skill this tool installed under its old name, and only that one."""
+    for old in LEGACY_SKILL_DIRS:
+        skill = old / "SKILL.md"
+        try:
+            ours = skill.read_text(encoding="utf-8").startswith("---\nname: simfilm\n")
+        except OSError:
+            continue
+        if ours:
+            skill.unlink()
+            try:
+                old.rmdir()
+            except OSError:
+                pass
+            print(f"Removed old skill: {old}")
+
+
 def install_skill() -> None:
+    _prune_legacy_skill_dirs()
     content = _skill_text()
     if SKILL_FILE.is_file() and SKILL_FILE.read_text(encoding="utf-8") == content:
         print(f"Skill current: {SKILL_FILE}")
@@ -1139,8 +1162,8 @@ def tool_installer():
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="simfilm", description=__doc__.split("\n\n")[0])
-    parser.add_argument("--install", action="store_true", help="install the simfilm alias and the skill")
+    parser = argparse.ArgumentParser(prog="simfilm-kit", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--install", action="store_true", help="install the simfilm-kit alias and the skill")
     parser.add_argument("--remove", action="store_true", help="remove the alias and the skill")
     parser.add_argument("--install-skill", action="store_true", help="register the Claude Code skill")
     parser.add_argument("--uninstall-skill", action="store_true", help="remove the Claude Code skill")

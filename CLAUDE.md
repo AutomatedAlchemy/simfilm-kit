@@ -1,6 +1,6 @@
-# simfilm
+# simfilm-kit
 
-`simfilm` (alias = skill name, capability `animate`) makes videos from simulation runs:
+`simfilm-kit` (alias = skill name, capability `animate`; called `simfilm` until 2026-12-20, data paths and `SIMFILM_*` keep that name) makes videos from simulation runs:
 several runs side by side, images and curves kept in step through one named quantity
 (time, strain, ...). It reads the `film/` folders that meso-kit, lammps-kit (`render
 --frames`) and em-kit write. Contract of the `film/` folder: `docs/film.md` in the
@@ -23,7 +23,7 @@ simrun repository (`docs/common.md` only links to it).
 
 - Engine python (numpy, matplotlib, Pillow; DejaVu Sans, which matplotlib ships; Python 3.10
   or newer). Order: the python in `SIMFILM_PYTHON`, else `~/.local/share/simfilm/venv/bin/python`,
-  else an error that names `simfilm setup-venv`. `setup-venv` creates that venv with the python
+  else an error that names `simfilm-kit setup-venv`. `setup-venv` creates that venv with the python
   it runs under and installs `requirements-engine.txt` (lower bounds = tested versions). The
   test suite passes without the venv; the tests that need the engine skip.
 - `ffmpeg`/`ffprobe` with `libx264` (override `SIMFILM_FFMPEG`/`SIMFILM_FFPROBE`); only

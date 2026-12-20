@@ -28,7 +28,8 @@ def test_advertise_is_fast_and_light():
     data = json.loads(proc.stdout)
     assert len(data) == 1
     entry = data[0]
-    assert entry["alias"] == entry["skill_name"] == entry["name"] == "simfilm"
+    assert entry["alias"] == entry["skill_name"] == entry["name"] == "simfilm-kit"
+    assert entry["replaces"] == ["simfilm"]
     assert entry["capability"] == "animate" and entry["tags"] == ["CLI"]
     assert entry["skill_status"] in ("absent", "current", "stale")
     imported = proc.stderr
@@ -39,8 +40,8 @@ def test_advertise_is_fast_and_light():
 def test_print_skill_shows_the_alias_and_no_interpreter_path(capsys):
     assert main.main(["--print-skill"]) == 0
     text = capsys.readouterr().out
-    assert text.startswith("---\nname: simfilm\n")
-    assert "\nsimfilm doctor " in text
+    assert text.startswith("---\nname: simfilm-kit\n")
+    assert "\nsimfilm-kit doctor " in text
     assert str(src.KIT_DIR) not in text and "/home/" not in text and "bin/python" not in text
     assert "{CMD}" not in text and "Kontaktbogen" in text
 
@@ -235,13 +236,13 @@ def test_missing_engine_names_the_setup_command(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SIMFILM_PYTHON", raising=False)
     with pytest.raises(main.simrun.SimrunError) as err:
         main.simrun.engine_argv(main.KIT, "film-python")
-    assert "simfilm setup-venv" in str(err.value)
+    assert "simfilm-kit setup-venv" in str(err.value)
     assert "Py3EnvShare" not in str(err.value)
     monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
     monkeypatch.setattr(main, "find_tool", lambda name: None)
     assert main.main(["doctor"]) == 1
     out = capsys.readouterr().out
-    assert "engine:   none found" in out and "simfilm setup-venv" in out
+    assert "engine:   none found" in out and "simfilm-kit setup-venv" in out
 
 
 def test_doctor_reports_the_engine_source(tmp_path, monkeypatch, capsys):
@@ -307,4 +308,19 @@ def test_engine_requirements_name_the_three_packages():
              if ln and not ln.startswith("#")]
     assert lines == ["numpy", "matplotlib", "pillow"]
     own = [ln for ln in (src.KIT_DIR / "requirements.txt").read_text().splitlines() if ln and not ln.startswith("#")]
-    assert own == ["cli-tools-kit>=1.0,<2"]
+    assert own == ["cli-tools-kit>=1.10.1,<2"]
+
+
+def test_install_skill_retires_the_skill_under_the_old_name(tmp_path, monkeypatch):
+    old, other, new = tmp_path / "simfilm", tmp_path / "other", tmp_path / "simfilm-kit"
+    old.mkdir()
+    (old / "SKILL.md").write_text("---\nname: simfilm\ndescription: x\n---\n", encoding="utf-8")
+    other.mkdir()
+    (other / "SKILL.md").write_text("---\nname: something-else\n---\n", encoding="utf-8")
+    monkeypatch.setattr(main, "LEGACY_SKILL_DIRS", [old, other])
+    monkeypatch.setattr(main, "SKILL_DIR", new)
+    monkeypatch.setattr(main, "SKILL_FILE", new / "SKILL.md")
+    main.install_skill()
+    assert not old.exists()
+    assert (other / "SKILL.md").is_file()
+    assert (new / "SKILL.md").read_text(encoding="utf-8").startswith("---\nname: simfilm-kit\n")

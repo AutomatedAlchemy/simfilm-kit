@@ -1,6 +1,6 @@
 # What main.py itself needs: cli-tools-kit, only for --install and --remove.
 # Everything else in main.py is standard library (Python 3.9 or newer).
-cli-tools-kit>=1.0,<2
+cli-tools-kit>=1.10.1,<2
 # The engine packages (numpy, matplotlib, Pillow) are in requirements-engine.txt.
 # `simfilm setup-venv` installs them into ~/.local/share/simfilm/venv. Tested with
 # numpy 2.2.6, matplotlib 3.10.5, Pillow 11.0.0.
