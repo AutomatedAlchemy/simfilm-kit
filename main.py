@@ -49,7 +49,7 @@ CMD = "simfilm-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Make videos from simulation runs (meso-kit, lammps-kit, em-kit), several side by side in step with their curves, or next to a slow-motion clip. Use for "make a video of these runs", "mach ein Video aus den Läufen", "Kontaktbogen". NOT for simulating, Manim scenes (manim-kit) or AI video (video-gen).
+description: Make videos from simulation runs (meso-kit, lammps-kit, em-kit), side by side with their curves or next to a slow-motion clip, or export them for Manim. Use for "make a video of these runs", "mach ein Video aus den Läufen", "Kontaktbogen". NOT for simulating, Manim scenes (manim-kit) or AI video (video-gen).
 ---
 
 # simfilm-kit: videos from simulation runs
