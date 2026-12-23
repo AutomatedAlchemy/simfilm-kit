@@ -49,7 +49,7 @@ CMD = "simfilm-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Make videos from simulation runs with simfilm-kit — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4 (draft 480p or final 1080p), look at a contact sheet of the film without playing it, inspect a film/ folder, export a field run for manim-kit's sim template, or import a measured slow-motion video as a source on its real time scale. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder", "put my 240 fps slow-motion clip next to the simulation"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern", "Zeitlupenvideo neben die Simulation". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
+description: Make videos from simulation runs (meso-kit, lammps-kit, em-kit), several side by side in step with their curves, or next to a slow-motion clip. Use for "make a video of these runs", "mach ein Video aus den Läufen", "Kontaktbogen". NOT for simulating, Manim scenes (manim-kit) or AI video (video-gen).
 ---
 
 # simfilm-kit: videos from simulation runs
@@ -60,6 +60,8 @@ the venv at `~/.local/share/simfilm/venv`; when `doctor` finds neither, run `sim
 once. Render, preview, export-manim and demo each write a run folder in
 `~/simfilm/runs/` (env `SIMFILM_RUNS`); `import-video` writes the run folder named by `-o`;
 `new` and `info` only read.
+
+Not for audio or narration.
 
 ## Commands
 
