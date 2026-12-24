@@ -297,6 +297,54 @@ def _resolve_path(ctx, text: str) -> Path:
     return p if p.is_absolute() else (ctx.base / p if ctx.base is not None else p)
 
 
+def font_problem(path) -> str:
+    """Why a .ttf/.otf file cannot be a theme font, read from its bytes alone; "" when nothing is
+    wrong. Catches a file that is no font, one that is cut off, and one without outlines (a colour
+    or bitmap font such as an emoji font). The engine opens the file again before the run."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            head = fh.read(12)
+            if head[:4] == b"ttcf":
+                return "it is a font collection (.ttc), not one font"
+            if head[:4] not in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"typ1"):
+                return "it is not a TrueType or OpenType font file"
+            count = int.from_bytes(head[4:6], "big")
+            table = fh.read(16 * count) if 0 < count <= 200 else b""
+    except OSError as exc:
+        return f"it cannot be read ({exc.strerror or exc})"
+    if len(table) != 16 * count or count == 0:
+        return "it is cut off or damaged (the table list is incomplete)"
+    tags = set()
+    for i in range(count):
+        rec = table[16 * i:16 * i + 16]
+        offset, length = int.from_bytes(rec[8:12], "big"), int.from_bytes(rec[12:16], "big")
+        if offset + length > size:
+            return "it is cut off or damaged (a table reaches beyond the end of the file)"
+        tags.add(rec[:4])
+    if not {b"cmap", b"head"} <= tags:
+        return "it is damaged (no character map)"
+    if not tags & {b"glyf", b"CFF ", b"CFF2"}:
+        return "it has no outlines (a colour or bitmap font, such as an emoji font, cannot be scaled)"
+    return ""
+
+
+def logo_problem(path, kind: str) -> str:
+    """"" or why a PNG or JPEG logo is cut off, judged by the end of the file."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            fh.seek(max(0, size - 64))
+            tail = fh.read()
+    except OSError as exc:
+        return f"it cannot be read ({exc.strerror or exc})"
+    if kind == "png" and b"IEND" not in tail:
+        return "the PNG is cut off (it has no end)"
+    if kind == "jpeg" and not tail.rstrip(b"\x00").endswith(b"\xff\xd9"):
+        return "the JPEG is cut off (it has no end)"
+    return ""
+
+
 def _need_font_file(ctx, path, value) -> str:
     if not isinstance(value, str) or not value:
         _fail(f"{ctx.where(path)}: needs the path of a .ttf or .otf file, got {value!r}")
@@ -309,6 +357,10 @@ def _need_font_file(ctx, path, value) -> str:
     full = _resolve_path(ctx, value)
     if ctx.check_files and not full.is_file():
         _fail(f"{ctx.where(path)}: {full}: no such file")
+    if ctx.check_files:
+        why = font_problem(full)
+        if why:
+            _fail(f"{ctx.where(path)}: {value!r} cannot be used as a font: {why}")
     return str(full)
 
 
@@ -358,6 +410,9 @@ def _normalize_logo(ctx, value):
                   f"export it as a PNG at least 200 px high")
         if kind == "other":
             _fail(f"{ctx.where('logo.file')}: {name!r} is not a PNG or JPEG file")
+        why = logo_problem(full, kind)
+        if why:
+            _fail(f"{ctx.where('logo.file')}: {name!r} cannot be used as a logo: {why}")
     place = value.get("place", "top right")
     if place is None:
         _fail(_null_text(ctx, "logo.place"))

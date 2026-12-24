@@ -65,7 +65,11 @@ def run_themes(params: dict) -> list:
         if not path.is_file() or sha256(path) != rec["sha256"]:
             raise SystemExit("error: the theme changed since this render was prepared; "
                              "start a new render")
-        out.append((rec.get("name") or "light", themes.load_staged(path)))
+        theme = themes.load_staged(path)
+        bad = film.theme_file_problem(theme)
+        if bad:
+            raise SystemExit(f"error: theme key {bad[0]}: {bad[1]}; give another file and start a new render")
+        out.append((rec.get("name") or "light", theme))
     return out or [("light", themes.default())]
 
 

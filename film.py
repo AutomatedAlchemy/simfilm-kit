@@ -98,6 +98,28 @@ def font_has_power_chars(font) -> bool:
     return True
 
 
+def theme_file_problem(theme):
+    """(key, text) for the first font or logo file of the theme that the engine cannot open, else
+    None. The kit side judges the bytes (themes.font_problem); this opens the files for real."""
+    font = theme.get("font") or {}
+    for key in ("regular", "bold"):
+        if font.get(key):
+            try:
+                from matplotlib.ft2font import FT2Font
+                FT2Font(str(font[key])).set_size(12, 72)
+            except Exception as exc:
+                return f"font.{key}", f"the file {Path(font[key]).name} cannot be opened as a font ({exc})"
+    logo = theme.get("logo")
+    if logo:
+        try:
+            from PIL import Image
+            with Image.open(logo["file"]) as im:
+                im.load()
+        except Exception as exc:
+            return "logo.file", f"the file {Path(logo['file']).name} cannot be read as a picture ({exc})"
+    return None
+
+
 def setup_matplotlib(theme=None) -> None:
     """Set every rcParam a theme decides: font sizes, colours and the widths of axes, ticks
     and grid. Called by each Composer, so a theme never leaks into the next one."""

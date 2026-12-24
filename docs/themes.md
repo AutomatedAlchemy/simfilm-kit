@@ -259,7 +259,12 @@ White pictures and white imported videos are drawn as they are: readable on the 
 ## In a run folder
 
 - The kit resolves the theme completely before it creates the run: all files exist, colours and ranges
-  are valid. Errors exit with code 1 before a run folder exists.
+  are valid. A font file is checked by its bytes (a font, not cut off, with outlines, so an emoji font is
+  refused) and a PNG or JPEG logo by its end. Errors exit with code 1 before a run folder exists.
+- A file that passes these checks but is damaged inside is found only when the worker opens it. The worker
+  then prints one line with the theme key (for example `error: theme key logo.file: ...`). The run folder
+  exists by then, and `resume` cannot help, because the damaged file was copied into the run. Start a new
+  render with another file.
 - It copies `inputs/theme.json` (the full shape), `inputs/theme_logo.EXT` and `inputs/theme_font*.EXT`
   into the run. Their sha256 are in `job.json` `inputs`. With several preview themes the files are
   `theme_1.json`, `theme_1_logo.png` and so on.

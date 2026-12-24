@@ -18,7 +18,15 @@ main = src.load_main()
 from simfilm import themes  # noqa: E402
 BoardError = board.BoardError
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32     # only the first bytes count on the kit side
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32 + b"\x00\x00\x00\x00IEND\xaeB`\x82"   # the kit side reads the first and last bytes
+
+
+def font_bytes(tags=(b"cmap", b"head", b"glyf")):
+    """The table list of a font and nothing else; the kit side reads no more."""
+    import struct
+    head = b"\x00\x01\x00\x00" + struct.pack(">HHHH", len(tags), 0, 0, 0)
+    start = len(head) + 16 * len(tags)
+    return head + b"".join(t + struct.pack(">III", 0, start, 4) for t in tags) + b"\x00" * 4
 
 
 @pytest.fixture
@@ -38,7 +46,7 @@ def write(path, data):
 def lab_theme(tmp_path):
     """A theme file with logo, font and colours, all invented."""
     (tmp_path / "logo.png").write_bytes(PNG)
-    (tmp_path / "serif.ttf").write_bytes(b"not a real font")
+    (tmp_path / "serif.ttf").write_bytes(font_bytes())
     return write(tmp_path / "lab.json", {
         "colors": {"background": "#fff8ee", "text": "#222222"},
         "series_colors": ["#112233", "#445566"], "text_scale": 1.1,
@@ -247,6 +255,28 @@ def test_error_logo_and_font_files(tmp_path):
         (tmp_path / name).write_bytes(b"x")
         assert "is not a .ttf or .otf file" in error({"font": name}, tmp_path)
     assert "no such file" in error({"font": "none.ttf"}, tmp_path)
+
+
+def test_error_a_damaged_font_or_logo_file_is_found_before_the_run(tmp_path):
+    ok = font_bytes()
+    cases = {"fake.ttf": (b"not a font", "not a TrueType or OpenType font file"),
+             "cut.ttf": (ok[:40], "cut off or damaged"),
+             "short.ttf": (ok[:-3], "reaches beyond the end"),
+             "nocmap.ttf": (font_bytes((b"head", b"glyf")), "no character map"),
+             "emoji.ttf": (font_bytes((b"cmap", b"head", b"CBDT", b"CBLC")), "no outlines"),
+             "coll.ttf": (b"ttcf" + ok[4:], "font collection")}
+    for name, (data, text) in cases.items():
+        (tmp_path / name).write_bytes(data)
+        msg = error({"font": name}, tmp_path)
+        assert "cannot be used as a font" in msg and text in msg, name
+    (tmp_path / "otf.otf").write_bytes(font_bytes((b"cmap", b"head", b"CFF ")))
+    assert themes.resolve(themes.load_layers({"font": "otf.otf"}, tmp_path))["font"]
+    (tmp_path / "cut.png").write_bytes(PNG[:-12])
+    assert "the PNG is cut off" in error({"logo": {"file": "cut.png"}}, tmp_path)
+    (tmp_path / "cut.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 100)
+    assert "the JPEG is cut off" in error({"logo": {"file": "cut.jpg"}}, tmp_path)
+    (tmp_path / "ok.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 100 + b"\xff\xd9\x00")
+    assert themes.resolve(themes.load_layers({"logo": {"file": "ok.jpg"}}, tmp_path))["logo"]
 
 
 def test_error_font_family_name_says_where_fonts_lie():
@@ -850,6 +880,20 @@ def test_a_font_without_the_minus_or_the_digits_keeps_the_powers_of_ten_readable
     assert comp.missing_glyphs == []
     assert np.array_equal(got, want)     # the powers are DejaVu Sans, as without a font
     assert any(t.get_fontfamily() == [film.FONT] for t in comp.panels[3].ax.get_yticklabels() if t.get_text())
+
+
+def test_the_engine_names_the_theme_key_of_a_file_it_cannot_open(tmp_path):
+    film = _film_module()
+    junk = tmp_path / "junk.png"
+    junk.write_bytes(PNG)                      # passes the kit side, is no picture
+    bad_font = tmp_path / "bad.ttf"
+    bad_font.write_bytes(font_bytes())         # a table list without tables behind it
+    good = mpl_font_file("DejaVuSans.ttf")
+    assert film.theme_file_problem({"font": {"regular": good, "bold": None}, "logo": None}) is None
+    key, text = film.theme_file_problem({"font": {"regular": good, "bold": str(bad_font)}, "logo": None})
+    assert key == "font.bold" and "bad.ttf" in text and "\n" not in text
+    key, text = film.theme_file_problem({"font": None, "logo": {"file": str(junk)}})
+    assert key == "logo.file" and "junk.png" in text and "\n" not in text
 
 
 def edge_of(comp, artist):
