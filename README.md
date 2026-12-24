@@ -9,7 +9,7 @@ them. The folder layout is in [docs/film.md](docs/film.md).
 
 [![Three synthetic runs side by side: a diffusion profile, Allen-Cahn coarsening and a tensile test, with two curves kept in step. Click for the full video.](docs/readme_demo.gif)](docs/readme_demo.mp4)
 
-The GIF shows the three synthetic sources that `simfilm-kit demo` writes: a diffusing
+The GIF shows the dark look, the default of `new`. It shows the three synthetic sources that `simfilm-kit demo` writes: a diffusing
 concentration profile, a coarsening phase field and tensile-test frames. They have three
 different clocks, and the film runs them on one. The two curves mark the current moment
 with a dot.
@@ -31,6 +31,45 @@ and footer text. `preview` draws
 a contact sheet of equally spaced moments without rendering a video. `render` writes
 `demo.mp4` (1920 x 1080, 30 fps; `--draft` gives 854 x 480 at 15 fps). The storyboard of the
 GIF above is [docs/readme_demo_board.json](docs/readme_demo_board.json).
+
+### Themes
+
+![The same synthetic film in four looks: light, dark, contrast and an invented lab theme with a serif font and a logo.](docs/readme_themes.png)
+
+One film in four looks, from `preview --theme light --theme dark --theme contrast --theme docs/lab-x.json`.
+The data are synthetic (written by `simfilm-kit demo`), and the logo is invented.
+`new` writes a dark film (`"theme": "dark"`). `--theme light` gives the white film of version 0.1.0
+for papers, print and white slides. `contrast` has black on white, larger text and thicker lines,
+for a projector. The curve colours of all three can be told apart by colour-blind viewers.
+
+In a storyboard, one line sets the look, and a theme file changes colours, curve colours, text
+size, line width, the font and a logo:
+
+```json
+{"version": 1, "theme": "dark"}
+{"version": 1, "theme": ["dark", "lab-x.json"]}
+```
+
+```json
+{"colors": {"background": "#fbf3e4", "plot": "#fbf3e4"},
+ "series_colors": ["#b3401e", "#1d5c63"],
+ "font": {"regular": "fonts/DejaVuSerif.ttf"},
+ "logo": {"file": "lab-x-logo.png", "place": "top right"}}
+```
+
+| Command | What it does |
+|---|---|
+| `simfilm-kit themes` | list the built-in themes and your own files |
+| `simfilm-kit themes dark` | show every colour of a theme with its contrast |
+| `simfilm-kit new ... --theme light` | start a white storyboard |
+| `simfilm-kit render board.json --theme contrast` | render with another look than the storyboard names |
+| `simfilm-kit preview board.json --theme light --theme dark` | one block of tiles per look |
+| `simfilm-kit preview board.json --at 100 --theme light -o slide.png` | one bare frame at a value of the sync quantity |
+
+A storyboard without `theme` is light, so old storyboards keep their look. The six curve colours of
+0.1.0 come back with a `series_colors` list in the storyboard. A text colour with low contrast, a
+logo that melts into its ground, or white frames in a dark film give a warning in the checks.
+Details, all values and the font and logo rules are in [docs/themes.md](docs/themes.md).
 
 ### With other kits
 
