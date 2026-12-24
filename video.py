@@ -5,7 +5,7 @@ Standard library only; needs ffmpeg and ffprobe. main.py writes the run folder a
 Clock: every decoded frame counts, in decode order, whatever its container timestamp is.
 Frame n of the file has the real time n / capture_fps. --start, --end and --t0 are
 seconds on that clock; --t0-frame is a frame number in the file. t in frames.csv and in
-curves.csv is the real time minus t0.
+curves.csv is the real time minus t0 (with --curves-on-film-clock, curves.csv keeps its own t).
 """
 from __future__ import annotations
 
@@ -184,8 +184,9 @@ def extract(ffmpeg: str, src: Path, dest: Path, p: dict, crop=None) -> int:
 
 
 def write_film(dest: Path, run_name: str, src_name: str, capture_fps: float, p: dict,
-               files: list, curves=None) -> dict:
-    """frames.csv, meta.json and (with curves) curves.csv in dest. Returns the meta dict."""
+               files: list, curves=None, curves_on_film_clock=False) -> dict:
+    """frames.csv, meta.json and (with curves) curves.csv in dest. Returns the meta dict.
+    curves_on_film_clock: the t of the curves is already t of the film, so t0 is not subtracted."""
     with open(dest / "frames.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["frame", "t", "source_frame", "file"])
@@ -201,6 +202,6 @@ def write_film(dest: Path, run_name: str, src_name: str, capture_fps: float, p: 
             "note": (f"Frames {p['first_frame']} to {p['last_frame']}{step} of {src_name}, "
                      f"real time = frame / {fmt(capture_fps)} fps, {zero}.")}
     if curves is not None:
-        write_curves(dest / "curves.csv", curves[0], curves[1], p["t0"])
+        write_curves(dest / "curves.csv", curves[0], curves[1], 0.0 if curves_on_film_clock else p["t0"])
     (dest / "meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return meta

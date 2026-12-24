@@ -176,6 +176,21 @@ def test_curves_get_the_same_t0(clip, tmp_path, capsys):
     assert info["curves"]["columns"]["v_px_s"]["empty"] == 1
 
 
+def test_curves_on_film_clock_are_not_shifted(clip, tmp_path, capsys):
+    track = tmp_path / "track.csv"
+    track.write_text("t,x_px,v_px_s\n-0.05,0,480\n0,24.0,480\n0.05,48.00,\n")
+    run = tmp_path / "cur"
+    code, _, err = _run([clip, "--capture-fps", FPS, "--t0-frame", 12, "--curves", track,
+                         "--curves-on-film-clock", "-o", run], capsys)
+    assert code == 0, err
+    assert (run / "film" / "curves.csv").read_text().splitlines() == \
+        ["t,x_px,v_px_s", "-0.05,0,480", "0,24.0,480", "0.05,48.00,"]
+    assert _rows(run)[12]["t"] == "0"
+    code, _, err = _run([clip, "--capture-fps", FPS, "--curves-on-film-clock", "-o", tmp_path / "r2"], capsys)
+    assert code == 2 and "--curves-on-film-clock: needs --curves" in err
+    assert not (tmp_path / "r2").exists()
+
+
 @pytest.mark.parametrize("text, needle", [
     ("x,t\n0,1\n", "first column must be named t"),
     ("t,x\n0,1\n0.2,2\n0.1,3\n", "line 4: t decreases"),

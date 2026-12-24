@@ -106,7 +106,9 @@ ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];[a]palette
 folder of kind `frames` inside a run folder, so it can stand next to simulation runs. Frame n
 has the real time n / `--capture-fps`. The frame rate stored in the file is not used, because
 a 240 fps clip often plays at 30 fps. Options for the time range, crop, time zero (for
-example the impact) and tracked curves are in `import-video --help`. It needs ffmpeg 5.1 or
+example the impact) and tracked curves are in `import-video --help`. `--curves` subtracts t0
+from the t of the curves file. If that t is already on the film's clock, add
+`--curves-on-film-clock` and t is copied unchanged. It needs ffmpeg 5.1 or
 newer and ffprobe, but no engine python.
 
 ## Limits
