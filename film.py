@@ -43,6 +43,8 @@ SERIES_STYLES = ["-", (0, (7, 3)), (0, (1.5, 2.2)), (0, (7, 2.5, 1.5, 2.5)), (0,
                  (0, (10, 2, 2, 2, 2, 2))]
 # a slope guide never looks like a series: thinner, a shade of its series' colour (themes.
 # guide_color), and gaps of 8 line widths (9.6 pt), longer than any gap of a series
+LEGEND_HANDLE_MIN = 2.0     # legend handle length in font sizes (the matplotlib default)
+LEGEND_HANDLE_MAX = 6.0     # a dash pattern longer than this is shown cut
 GUIDE_DASHES = [(0, (5, 8)), (0, (1.5, 8)), (0, (10, 8, 1.5, 8)), (0, (2.5, 8)), (0, (14, 8))]
 
 
@@ -414,6 +416,18 @@ class Panel:
         """[(x, y)] of everything the legend should not cover over the whole film."""
         return []
 
+    dash_periods = ()           # points, one per drawn line with a dash pattern (curve panels fill it)
+
+    def legend_handlelength(self) -> float:
+        """The legend handle in font sizes. A dash pattern is drawn in units of the line width, so
+        a thick line with a long pattern needs a longer handle than the default to show one full
+        period; otherwise `contrast` (thick lines) looks solid in the legend. At line_scale 1 or
+        less the handle keeps its old length, so that light and dark keep their pixels."""
+        if self.comp.theme["line_scale"] <= 1.0:
+            return LEGEND_HANDLE_MIN
+        need = max(self.dash_periods, default=0.0) / self.comp.sizes["tick"]
+        return min(max(LEGEND_HANDLE_MIN, need), LEGEND_HANDLE_MAX)
+
     def _covered(self, leg, curves) -> float:
         """Display length (px) of the curves [(x, y)] that lies under the legend box."""
         return self._covered_box(leg.get_window_extent(self.comp.renderer).padded(4), curves)
@@ -453,7 +467,8 @@ class Panel:
         "outside" puts it to the right of the axes and narrows the axes so that it stays
         inside the panel."""
         style = {"frameon": True, "framealpha": 0.85, "edgecolor": "none",
-                 "facecolor": self.comp.colors["plot"], "labelcolor": self.comp.colors["axes"]}
+                 "facecolor": self.comp.colors["plot"], "labelcolor": self.comp.colors["axes"],
+                 "handlelength": self.legend_handlelength()}
         if loc == "outside":
             leg = no_math_legend(self.ax, loc="upper left", bbox_to_anchor=(1.02, 1.0),
                                  borderaxespad=0.0, **style)
@@ -701,6 +716,7 @@ class CurvePanel(Panel):
         self.ax = fig.add_axes(self.inner((1.15 * m, 0.8 * m, 0.35, 0.15)))
         self.series = []
         self.drawn_colors = []
+        self.dash_periods = []
         lw, colors = self.comp.lw, self.comp.colors
         plan = self.comp.curve_colors(board.curve_series(self.board, self.spec))
         all_x, all_y = [], []
@@ -724,6 +740,8 @@ class CurvePanel(Panel):
             style = (SERIES_STYLES[themes.STYLE_NAMES.index(s["style"])] if s.get("style")
                      else SERIES_STYLES[i % len(SERIES_STYLES)])
             width = float(s["width"]) if s.get("width") is not None else lw["series"]
+            if not isinstance(style, str):
+                self.dash_periods.append(sum(style[1]) * width)
             if ghost:
                 self.ax.plot(xv, yv, color=colors["ghost"], lw=lw["ghost"], zorder=1)
             (line,) = self.ax.plot(xv[:1], yv[:1], color=color, lw=width, ls=style, zorder=3 + 0.01 * i,

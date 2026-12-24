@@ -882,6 +882,26 @@ def test_a_font_without_the_minus_or_the_digits_keeps_the_powers_of_ten_readable
     assert any(t.get_fontfamily() == [film.FONT] for t in comp.panels[3].ax.get_yticklabels() if t.get_text())
 
 
+def test_light_and_dark_keep_the_old_legend_handle(tmp_path):
+    film = _film_module()
+    runs = two_runs(tmp_path)
+    for name in ("light", "dark"):
+        comp = compose(film, all_kinds(), runs, theme=name, title="Titel")
+        panel = next(p for p in comp.panels if getattr(p, "logy", False))
+        assert panel.legend.handlelength == 2.0
+
+
+@pytest.mark.parametrize("scale", [1.4, 2.0])
+def test_a_legend_handle_shows_one_full_dash_period_of_the_thickest_pattern(tmp_path, scale):
+    film = _film_module()
+    comp = compose(film, all_kinds(), two_runs(tmp_path), theme={"line_scale": scale}, title="Titel")
+    panel = next(p for p in comp.panels if getattr(p, "logy", False))
+    assert panel.legend is not None and panel.dash_periods
+    handle_pt = panel.legend.handlelength * comp.sizes["tick"]
+    assert handle_pt >= max(panel.dash_periods) - 1e-6
+    assert panel.legend.handlelength <= film.LEGEND_HANDLE_MAX
+
+
 def test_the_engine_names_the_theme_key_of_a_file_it_cannot_open(tmp_path):
     film = _film_module()
     junk = tmp_path / "junk.png"

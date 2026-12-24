@@ -130,7 +130,8 @@ look of an old run.
 
 - `series_colors` holds 1 to 12 entries. After the last one the colours start again at 1.
 - The dash patterns are fixed and not part of a theme: `solid`, `dashed`, `dotted`, `dashdot`,
-  `shortdash`, `longdashdot`. Colours and dash patterns are counted separately.
+  `shortdash`, `longdashdot`. Colours and dash patterns are counted separately. With a `line_scale`
+  above 1 the legend samples grow, up to 6 text sizes, so that one full dash period shows.
 - The profile line has position 1 unless it has a `color`. The reference line stays dashed.
 - Guides have no key of their own. The darker shade is `0.55 * rgb`, the lighter one
   `0.55 * rgb + 0.45`. A light `plot` takes the darker shade, a dark one the lighter. If that shade
