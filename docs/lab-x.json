@@ -1,0 +1,21 @@
+{
+ "description": "an invented lab look: warm paper, two curve colours, a serif font and a logo",
+ "colors": {
+  "background": "#fbf3e4",
+  "plot": "#fbf3e4",
+  "caption_fill": "#f1e2c4",
+  "caption_edge": "#c9a55a"
+ },
+ "series_colors": [
+  "#b3401e",
+  "#1d5c63"
+ ],
+ "font": {
+  "regular": "fonts/DejaVuSerif.ttf",
+  "bold": "fonts/DejaVuSerif-Bold.ttf"
+ },
+ "logo": {
+  "file": "lab-x-logo.png",
+  "place": "top right"
+ }
+}

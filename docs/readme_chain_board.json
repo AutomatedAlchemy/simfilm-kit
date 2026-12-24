@@ -1,6 +1,16 @@
 {
  "version": 1,
  "lang": "en",
+ "theme": {
+  "series_colors": [
+   "#1f6fd1",
+   "#d1495b",
+   "#2a9d5c",
+   "#e08e0b",
+   "#7b4fc4",
+   "#00838f"
+  ]
+ },
  "size": [
   1440,
   810

@@ -2,3 +2,5 @@ __pycache__/
 .pytest_cache/
 data/hosts.json
 data/bench.json
+docs/theme-demo/
+docs/fonts/

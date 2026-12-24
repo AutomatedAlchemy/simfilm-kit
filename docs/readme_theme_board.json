@@ -1,0 +1,121 @@
+{
+ "version": 1,
+ "lang": "en",
+ "size": [
+  1280,
+  720
+ ],
+ "fps": 30,
+ "duration_s": 10,
+ "title": "simfilm: the same film in four looks",
+ "sync": {
+  "quantity": "t",
+  "from": 1,
+  "to": 100,
+  "segments": [],
+  "mixed_units": true
+ },
+ "panels": [
+  {
+   "id": "a",
+   "kind": "profile",
+   "source": "theme-demo/diffusion",
+   "rect": [
+    0.01,
+    0.085,
+    0.6,
+    0.5
+   ],
+   "sync_column": "t",
+   "label": "diffusion, explicit scheme",
+   "profile": {
+    "ylim": null,
+    "reference": true,
+    "xlabel": "x in µm",
+    "ylabel": "concentration c",
+    "legend": [
+     "computed",
+     "erf solution"
+    ]
+   }
+  },
+  {
+   "id": "b",
+   "kind": "field",
+   "source": "theme-demo/large",
+   "rect": [
+    0.64,
+    0.085,
+    0.35,
+    0.5
+   ],
+   "sync_column": "t",
+   "label": "Allen-Cahn coarsening",
+   "field": {
+    "cmap": "RdBu_r",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": true,
+    "label": "φ"
+   }
+  },
+  {
+   "id": "c",
+   "kind": "curve",
+   "source": "theme-demo/large",
+   "rect": [
+    0.01,
+    0.6,
+    0.98,
+    0.32
+   ],
+   "sync_column": "t",
+   "label": "domain size L, two runs",
+   "curve": {
+    "x": "t",
+    "y": "L",
+    "logx": true,
+    "logy": true,
+    "ghost": true,
+    "xlabel": "t (arbitrary units)",
+    "ylabel": "L",
+    "label": "N = 128",
+    "legend_loc": "upper left",
+    "guides": [
+     {
+      "slope": 0.5,
+      "label": "1/2",
+      "series": 0,
+      "x_range": [
+       1,
+       10
+      ]
+     }
+    ],
+    "series": [
+     {
+      "source": "theme-demo/small",
+      "y": "L",
+      "label": "N = 64"
+     }
+    ],
+    "xlim": [
+     0.5,
+     100
+    ],
+    "ylim": [
+     3,
+     60
+    ]
+   }
+  }
+ ],
+ "captions": [
+  {
+   "from": 0,
+   "to": 100,
+   "text": "one film, four looks"
+  }
+ ],
+ "footer": "synthetic demo data from simfilm-kit, not a measurement"
+}
