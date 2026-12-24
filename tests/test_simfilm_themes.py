@@ -472,6 +472,26 @@ def test_dark_draws_no_white_pixel_and_no_black_text(tmp_path):
     assert matplotlib_hex(comp.fig.get_facecolor()) == "#14171c"
 
 
+def test_dark_with_a_mask_and_a_discrete_colour_bar_has_no_white_pixel(tmp_path):
+    film = _film_module()
+    np = pytest.importorskip("numpy")
+    import json as _json
+    a = src.field_film(tmp_path, "d", values=(-1.0, 1.0, -1.0), shape=(8, 8))
+    meta = _json.loads((a / "meta.json").read_text())
+    meta.update(field_values=[-1, 1], cmap="coolwarm_r", extent=[0, 8, 0, 8], unit_xy="nm")
+    (a / "meta.json").write_text(_json.dumps(meta), encoding="utf-8")
+    mask = np.zeros((8, 8), bool)
+    mask[0, :] = True
+    np.save(a / "mask.npy", mask)
+    panels = [{"id": "d", "kind": "field", "source": "d:r", "rect": [0.0, 0.1, 0.5, 0.8], "label": "phases",
+               "field": {"label": "phase"}},
+              {"id": "c", "kind": "curve", "source": "d:r", "rect": [0.5, 0.1, 0.5, 0.8],
+               "curve": {"x": "t", "y": "L"}}]
+    comp = compose(film, panels, {"d:r": a}, theme="dark", size=(960, 540), title="Phasen", footer="Fuß")
+    for tau in (0.0, 1.0, 3.0):
+        assert not np.any(np.all(comp.draw(tau) > 250, axis=2)), tau
+
+
 @pytest.mark.parametrize("name", ["light", "dark", "contrast"])
 def test_guides_of_the_built_in_themes_keep_their_distance(tmp_path, name):
     film = _film_module()
@@ -714,6 +734,190 @@ def test_curves_without_a_colour_take_free_positions(tmp_path):
     assert [g[0] for g in got][1:] == colours[1:3]                                # a fixed colour takes no position
     _, got = curve_panel(film, tmp_path / "e", "light", [{"color": 8}])
     assert got[0][0] == colours[1]                                                # past the list: starts again
+
+
+# ── font, logo and the warnings of the look ─────────────────────────────────
+
+def mpl_font_file(name):
+    import matplotlib
+    return str(Path(matplotlib.get_data_path()) / "fonts" / "ttf" / name)
+
+
+def lab_logo(tmp_path, size=(400, 120), color=(0, 60, 120, 255), name="logo.png"):
+    from PIL import Image
+    path = tmp_path / name
+    Image.new("RGBA", size, color).save(path)
+    return str(path)
+
+
+def test_font_file_with_and_without_bold(tmp_path):
+    film = _film_module()
+    import warnings
+    from matplotlib import font_manager
+    reg, bold = mpl_font_file("DejaVuSerif.ttf"), mpl_font_file("DejaVuSerif-Bold.ttf")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        both = compose(film, all_kinds(), two_runs(tmp_path / "a"), theme={"font": {"regular": reg, "bold": bold}},
+                       title="Titel")
+        both.draw(1.0)
+        assert font_manager.findfont(both.title.get_fontproperties()) == bold
+        assert font_manager.findfont(both.footer.get_fontproperties()) == reg
+        only = compose(film, all_kinds(), two_runs(tmp_path / "b"), theme={"font": reg}, title="Titel")
+        only.draw(1.0)
+        assert font_manager.findfont(only.title.get_fontproperties()) == reg
+    # matplotlib prints nothing about a font, also not for a missing bold file
+    assert not [w for w in caught if "font" in str(w.message).lower() or "glyph" in str(w.message).lower()]
+    assert both.char_factor != 1.0
+    import matplotlib
+    assert matplotlib.rcParams["font.family"] == [film.FONT_FAMILY, film.FONT]
+    assert matplotlib.rcParams["mathtext.fontset"] == "custom"
+    assert "DejaVu Sans Mono" in only.readout.get_fontfamily()      # the readout keeps its own font
+
+
+def test_the_default_font_comes_back_after_a_theme_with_a_font(tmp_path):
+    film = _film_module()
+    np = pytest.importorskip("numpy")
+    import matplotlib
+    s = two_runs(tmp_path)
+    before = compose(film, all_kinds(), s, title="Titel").draw(1.0)
+    compose(film, all_kinds(), s, theme={"font": mpl_font_file("DejaVuSerif.ttf")}, title="Titel").draw(1.0)
+    plain = compose(film, all_kinds(), s, title="Titel")
+    assert plain.char_factor == 1.0
+    assert matplotlib.rcParams["mathtext.fontset"] == matplotlib.rcParamsDefault["mathtext.fontset"]
+    assert np.array_equal(before, plain.draw(1.0))          # no leftover of the font, also in the exponents
+
+
+def test_a_font_changes_the_pixels_and_the_exponents_of_a_log_axis(tmp_path):
+    film = _film_module()
+    np = pytest.importorskip("numpy")
+    s = two_runs(tmp_path)
+    plain = compose(film, all_kinds(), s, title="Titel").draw(1.0)
+    serif = compose(film, all_kinds(), s, theme={"font": mpl_font_file("DejaVuSerif.ttf")}, title="Titel").draw(1.0)
+    assert not np.array_equal(plain, serif)
+
+
+def edge_of(comp, artist):
+    return artist.get_window_extent(comp.renderer)
+
+
+@pytest.mark.parametrize("place", ["top right", "bottom right"])
+def test_a_logo_meets_neither_title_readout_footer_nor_caption(tmp_path, place):
+    film = _film_module()
+    from matplotlib.transforms import Bbox
+    long = "Ein sehr langer Satz, der die ganze Breite des Bildes füllen will und deshalb gekürzt wird " * 3
+    comp = compose(film, all_kinds(), two_runs(tmp_path), size=(1280, 720),
+                   theme={"logo": {"file": lab_logo(tmp_path), "place": place, "plate": "#ffffff"}},
+                   title=long, footer=long, captions=[{"from": 0.0, "to": 3.0, "text": long}])
+    comp.draw(1.0)
+    x, y, w, h = comp.logo_box
+    logo = Bbox.from_bounds(x - 0.06 * comp.dpi, y - 0.06 * comp.dpi, w + 0.12 * comp.dpi, h + 0.12 * comp.dpi)
+    assert w <= 0.2 * 1280 + 1 and h > 0
+    for art in (comp.title, comp.readout, comp.footer, comp.caption):
+        box = art.get_bbox_patch().get_window_extent(comp.renderer) if art is comp.caption \
+            else art.get_window_extent(comp.renderer)
+        assert not Bbox.intersection(logo, box) or Bbox.intersection(logo, box).width <= 0, art.get_text()[:20]
+
+
+def test_a_logo_is_drawn_behind_the_panels_and_a_plate_is_drawn_behind_the_logo(tmp_path):
+    film = _film_module()
+    np = pytest.importorskip("numpy")
+    s = two_runs(tmp_path)
+    logo = lab_logo(tmp_path, color=(255, 0, 0, 255))
+    comp = compose(film, all_kinds(), s, size=(1280, 720),
+                   theme={"logo": {"file": logo, "place": "top right", "plate": "#00ff00"}}, title="T")
+    frame = comp.draw(1.0)
+    x, y, w, h = comp.logo_box
+    top = comp.size[1] - (y + h)
+    inside = frame[top + h // 2, x + w // 2]
+    assert tuple(inside) == (255, 0, 0)
+    assert tuple(frame[top + h // 2, x - int(0.03 * comp.dpi)]) == (0, 255, 0)     # the plate
+
+
+def test_a_fully_transparent_logo_draws_and_warns(tmp_path):
+    film = _film_module()
+    logo = lab_logo(tmp_path, color=(0, 0, 0, 0))
+    comp = compose(film, all_kinds(), two_runs(tmp_path), theme={"logo": {"file": logo}}, title="T")
+    comp.draw(1.0)
+    got = {w["name"]: w for w in film.layout_warnings(comp)}
+    assert got["logo_contrast"]["value"] == 0
+    assert "no visible pixels" in got["logo_contrast"]["text"]
+
+
+def test_a_dark_logo_on_dark_warns_unless_it_has_a_plate(tmp_path):
+    film = _film_module()
+    logo = lab_logo(tmp_path)                              # #003c78: 1.6 on the dark background, 11.0 on white
+    s = two_runs(tmp_path)
+    names = lambda comp: [w["name"] for w in film.layout_warnings(comp)]      # noqa: E731
+    assert "logo_contrast" in names(compose(film, all_kinds(), s, theme=["dark", {"logo": {"file": logo}}]))
+    assert "logo_contrast" not in names(compose(film, all_kinds(), s, theme=["light", {"logo": {"file": logo}}]))
+    plated = compose(film, all_kinds(), s, theme=["dark", {"logo": {"file": logo, "plate": "#ffffff"}}])
+    assert "logo_contrast" not in names(plated)
+    text = [w for w in film.layout_warnings(compose(film, all_kinds(), s, theme=["dark", {"logo": {"file": logo}}]))
+            if w["name"] == "logo_contrast"][0]["text"]
+    assert "plate" in text
+
+
+def test_a_curve_colour_weak_on_the_plot_warns_with_panel_and_series(tmp_path):
+    film = _film_module()
+    comp, _ = curve_panel(film, tmp_path / "d", "dark", [{"color": "#1f3a5f"}, {}])
+    got = [w for w in film.layout_warnings(comp) if w["name"].startswith("theme_series_contrast")]
+    assert [w["name"] for w in got] == ["theme_series_contrast_c_0"]
+    assert "panel c" in got[0]["text"] and "series 0" in got[0]["text"] and "position such as 1" in got[0]["text"]
+    comp, _ = curve_panel(film, tmp_path / "l", "light", [{"color": "#1f3a5f"}, {}])
+    assert not [w for w in film.layout_warnings(comp) if w["name"].startswith("theme_")]
+
+
+def test_the_old_fourth_colour_warns_and_no_built_in_theme_does(tmp_path):
+    film = _film_module()
+    old = {"series_colors": themes.OLD_SERIES_COLORS}
+    comp, _ = curve_panel(film, tmp_path / "o", old, [{}] * 4)
+    got = [w["name"] for w in film.layout_warnings(comp)]
+    assert "theme_series_contrast_c_3" in got
+    for name in ("light", "dark", "contrast"):
+        comp = compose(film, all_kinds(), two_runs(tmp_path / name), theme=name, title="T",
+                       captions=[{"from": 0.0, "to": 3.0, "text": "c"}])
+        got = [w["name"] for w in film.layout_warnings(comp)]
+        assert not [n for n in got if n.startswith(("theme_", "logo_", "frames_white"))], (name, got)
+
+
+def test_a_text_colour_below_4_5_warns_by_name(tmp_path):
+    film = _film_module()
+    comp = compose(film, all_kinds(), two_runs(tmp_path), theme={"colors": {"muted": "#aaaaaa"}})
+    got = [w for w in film.layout_warnings(comp) if w["name"].startswith("theme_contrast")]
+    assert [w["name"] for w in got] == ["theme_contrast_muted"]
+    assert "#aaaaaa" in got[0]["text"]
+
+
+def test_white_pictures_in_a_dark_film_warn_with_the_light_hint(tmp_path):
+    film = _film_module()
+    from PIL import Image
+    s = two_runs(tmp_path)
+    for png in (s["f:r"]).glob("frame_*.png"):
+        Image.new("RGB", (40, 30), (255, 255, 255)).save(png)
+    names = lambda theme: [w for w in film.layout_warnings(compose(film, all_kinds(), s, theme=theme))   # noqa: E731
+                           if w["name"].startswith("frames_white")]
+    got = names("dark")
+    assert [w["name"] for w in got] == ["frames_white_frm"]
+    assert "--theme light" in got[0]["text"]
+    assert not names("light")
+    mixed = Image.new("RGB", (40, 30), (255, 255, 255))
+    for x in range(40):
+        for y in range(30):
+            if x % 2 == 0 and y % 3 == 0:
+                mixed.putpixel((x, y), (20, 30, 40))
+    for png in (s["f:r"]).glob("frame_*.png"):
+        mixed.save(png)
+    assert not names("dark")                              # a mixed edge gives no warning
+
+
+def test_several_themes_name_the_theme_in_the_warning(tmp_path):
+    film = _film_module()
+    b = board.validate(src.board_for(all_kinds(), size=[640, 360]))
+    t = themes.resolve(themes.load_layers({"colors": {"muted": "#aaaaaa"}}, "."))
+    comp = film.Composer(b, (640, 360), film.load_sources(two_runs(tmp_path)), (0.0, 3.0), theme=t,
+                         theme_name="pale")
+    got = [w for w in film.layout_warnings(comp) if w["name"] == "theme_contrast_muted"]
+    assert got[0]["text"].startswith("theme pale: ")
 
 
 # ── 16 to 18. the theme in a run folder ─────────────────────────────────────

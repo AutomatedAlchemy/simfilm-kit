@@ -53,15 +53,58 @@ LEGEND_CANDIDATES = ("upper left", "upper right", "lower right", "lower left", "
                      "lower center", "center left", "center right")
 
 
+FONT_FAMILY = "SimfilmTheme"   # private family name of a theme's font file (no hyphen: mathtext
+                               # reads the name as a pattern)
+WIDTH_SAMPLE = "Die Steigung im doppelt logarithmischen Bild ist der Exponent des Wachstumsgesetzes"
+LOGO_TOP_HEIGHT = 0.05         # logo height as a fraction of the frame height, top right
+LOGO_BOTTOM_HEIGHT = 0.03      # and bottom right
+LOGO_MAX_WIDTH = 0.2           # of the frame width
+LOGO_PLATE_PAD = 0.06          # in; the plate is wider than the logo by this on each side
+LOGO_SIDE = 0.18               # in, as the title
+LOGO_GAP = 0.2                 # in between the logo and the text beside it
+MIN_CONTRAST_TEXT = 4.5
+MIN_CONTRAST_LINE = 3.0
+MIN_CONTRAST_LOGO = 2.0
+WHITE_FRAME_LUMINANCE = 0.5
+_MATH_KEYS = ("fontset", "rm", "it", "bf", "cal")
+
+
+def register_font(font) -> None:
+    """Register the theme's font files under FONT_FAMILY (or remove an earlier registration
+    when `font` is None). Without a bold file the regular file serves bold too, so bold text is
+    drawn regular and matplotlib prints no message. Italic text uses the regular file as well."""
+    from matplotlib import font_manager as fm
+    mgr = fm.fontManager
+    mgr.ttflist[:] = [e for e in mgr.ttflist if e.name != FONT_FAMILY]
+    if font:
+        regular = font["regular"]
+        for path, weight in ((regular, 400), (font.get("bold") or regular, 700)):
+            mgr.ttflist.append(fm.FontEntry(fname=str(path), name=FONT_FAMILY, style="normal",
+                                            variant="normal", weight=weight, stretch="normal",
+                                            size="scalable"))
+    mgr._findfont_cached.cache_clear()
+
+
 def setup_matplotlib(theme=None) -> None:
     """Set every rcParam a theme decides: font sizes, colours and the widths of axes, ticks
     and grid. Called by each Composer, so a theme never leaks into the next one."""
     theme = themes.default() if theme is None else theme
     c = theme["colors"]
+    font = theme.get("font")
+    register_font(font)
+    if font:
+        math = {"mathtext.fontset": "custom", "mathtext.rm": FONT_FAMILY, "mathtext.it": FONT_FAMILY + ":italic",
+                "mathtext.bf": FONT_FAMILY + ":bold", "mathtext.cal": FONT_FAMILY}
+    else:
+        math = {f"mathtext.{k}": matplotlib.rcParamsDefault[f"mathtext.{k}"] for k in _MATH_KEYS}
+    matplotlib.rcParams.update(math)
+    # mathtext keeps parsed strings; they depend on the font set
+    from matplotlib import mathtext
+    mathtext.MathTextParser._parse_cached.cache_clear()
     sizes = themes.text_sizes(theme["text_scale"])
     lw = themes.line_widths(theme["line_scale"])
     matplotlib.rcParams.update({
-        "font.family": FONT, "font.size": sizes["axis"], "axes.titlesize": sizes["panel"],
+        "font.family": [FONT_FAMILY, FONT] if font else FONT, "font.size": sizes["axis"], "axes.titlesize": sizes["panel"],
         "axes.labelsize": sizes["axis"], "xtick.labelsize": sizes["tick"],
         "ytick.labelsize": sizes["tick"], "legend.fontsize": sizes["tick"],
         "axes.unicode_minus": True, "path.simplify": True,
@@ -573,6 +616,7 @@ class ProfilePanel(Panel):
         color = self.comp.series_color(cfg.get("color", 1))
         width = float(cfg["width"]) if cfg.get("width") is not None else lw["profile"]
         (self.line,) = self.ax.plot(x, prof[0], color=color, lw=width, label=legend[0])
+        self.drawn_colors = [{"label": legend[0], "color": color, "fixed": isinstance(cfg.get("color"), str)}]
         self.ref = ref
         self.ref_line = None
         self.legend = None
@@ -621,6 +665,7 @@ class CurvePanel(Panel):
         m = self.comp.mfac
         self.ax = fig.add_axes(self.inner((1.15 * m, 0.8 * m, 0.35, 0.15)))
         self.series = []
+        self.drawn_colors = []
         lw, colors = self.comp.lw, self.comp.colors
         plan = self.comp.curve_colors(board.curve_series(self.board, self.spec))
         all_x, all_y = [], []
@@ -639,6 +684,8 @@ class CurvePanel(Panel):
                                        f"has no plottable points")
             cmax = np.maximum.accumulate(c)
             color = plan[i]
+            self.drawn_colors.append({"label": s["label"], "color": color,
+                                      "fixed": isinstance(s.get("color"), str)})
             style = (SERIES_STYLES[themes.STYLE_NAMES.index(s["style"])] if s.get("style")
                      else SERIES_STYLES[i % len(SERIES_STYLES)])
             width = float(s["width"]) if s.get("width") is not None else lw["series"]
@@ -793,7 +840,7 @@ class TextPanel(Panel):
         fw, fh = self.comp.fig_in
         width_in = w * fw - 0.4
         size = self.comp.sizes["text"]
-        chars = max(int(width_in * 72 / (size * 0.56)), 10)
+        chars = max(int(width_in * 72 / (size * 0.56 * self.comp.char_factor)), 10)
         top = y0 + h - (0.75 if self.spec.get("label") else 0.2) / fh
         paragraphs = (self.spec.get("text") or {}).get("body", "").split("\n")
         body = "\n".join(textwrap.fill(p, chars) if p.strip() else "" for p in paragraphs)
@@ -818,8 +865,11 @@ def same_rows(panels) -> list:
 class Composer:
     """Builds the figure once; draw(tau, seconds) returns one RGB frame."""
 
-    def __init__(self, board_dict: dict, size, sources: dict, tau_range: tuple, theme=None):
+    def __init__(self, board_dict: dict, size, sources: dict, tau_range: tuple, theme=None,
+                 theme_name=None):
         # `theme` is a resolved theme (themes.resolve); without one the composer draws `light`.
+        # `theme_name` is set when several themes are drawn; the warnings then name the theme.
+        self.theme_name = theme_name
         # matplotlib warns once per missing glyph while it lays out or draws a text; the
         # warnings of the build (which measures every text, captions included) are kept
         # and become the check glyph_missing
@@ -839,6 +889,7 @@ class Composer:
         self.lw = themes.line_widths(self.theme["line_scale"])
         self.mfac = themes.margin_factor(self.theme["text_scale"])
         setup_matplotlib(self.theme)
+        self.char_factor = self._char_factor()
         self.board = board_dict
         self.size = (int(size[0]), int(size[1]))
         self.sources = sources
@@ -876,6 +927,21 @@ class Composer:
     def panel(self, pid: str):
         return self._by_id[pid]
 
+    def _char_factor(self) -> float:
+        """How much wider the theme's font draws a sentence than DejaVu Sans (1.0 without a
+        font file): the text panel breaks its lines with 0.56 x size x this per character."""
+        if not self.theme.get("font"):
+            return 1.0
+        from matplotlib.font_manager import FontProperties
+        from matplotlib.textpath import TextPath
+
+        def width(family):
+            return TextPath((0, 0), WIDTH_SAMPLE, size=100, prop=FontProperties(family=family)).get_extents().width
+        try:
+            return max(width([FONT_FAMILY, FONT]) / width(FONT), 0.5)
+        except (RuntimeError, ValueError, OSError):
+            return 1.0
+
     def series_color(self, value) -> str:
         """The colour of a curve key `color`: a position 1, 2, ... in the theme's list (past
         its end it starts again) or a fixed colour."""
@@ -901,6 +967,13 @@ class Composer:
                                 fontsize=self.sizes["readout"], color=self.colors["text"], family="DejaVu Sans Mono",
                                 parse_math=False)
         self.title_cut = None
+        self.logo_r = self.logo_b = 0.0         # in, taken from the right end of the title or footer
+        self.logo_box = None
+        self.logo_pixels = None
+        if self.theme.get("logo"):
+            self._logo(fig)
+        if self.logo_r:
+            self.readout.set_x(1 - (LOGO_SIDE + self.logo_r) / fw)
         if self.board.get("title"):
             self._title(fig, fw)
         self.caption = fig.text(0.5, 0.5 / fh, "", ha="center", va="bottom", fontsize=self.sizes["caption"],
@@ -916,6 +989,41 @@ class Composer:
             self.footer = fig.text(0.18 / fw, 0.12 / fh, self.board["footer"], ha="left", va="bottom",
                                    fontsize=self.sizes["footer"], color=self.colors["muted"], parse_math=False)
             self._fit_footer()
+
+    def _logo(self, fig) -> None:
+        """Draw the theme's logo in its place (figimage, behind the panels) and make room: top
+        right moves the readout left and shortens the title, bottom right shortens the footer
+        and the captions. The logo is resized once, to whole pixels."""
+        from PIL import Image
+        from matplotlib.patches import Rectangle
+        cfg = self.theme["logo"]
+        w, h = self.size
+        with Image.open(cfg["file"]) as im:
+            im = im.convert("RGBA")
+        top = cfg["place"] == "top right"
+        scale = min(h * (LOGO_TOP_HEIGHT if top else LOGO_BOTTOM_HEIGHT) / im.height,
+                    LOGO_MAX_WIDTH * w / im.width)
+        size = (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
+        im = im.convert("RGBa").resize(size, Image.LANCZOS).convert("RGBA")
+        arr = np.asarray(im)
+        x = w - round(LOGO_SIDE * self.dpi) - size[0]
+        if top:
+            y = round(h - 0.085 * h / 2 - size[1] / 2)        # centred in the band above the panels
+        else:
+            y = round(0.02 * h)
+        if cfg.get("plate"):
+            pad = LOGO_PLATE_PAD * self.dpi
+            fig.add_artist(Rectangle(((x - pad) / w, (y - pad) / h), (size[0] + 2 * pad) / w,
+                                     (size[1] + 2 * pad) / h, transform=fig.transFigure,
+                                     facecolor=cfg["plate"], edgecolor="none", zorder=-2))
+        fig.figimage(arr, x, y, zorder=-1)
+        room = size[0] / self.dpi + LOGO_GAP
+        if top:
+            self.logo_r = room
+        else:
+            self.logo_b = room
+        self.logo_box = (x, y, size[0], size[1])
+        self.logo_pixels = arr
 
     def _text_width(self, text, s: str, size: float) -> float:
         text.set_text(s)
@@ -967,7 +1075,8 @@ class Composer:
     def _caption_max_px(self, fw: float, size: float) -> float:
         """Width a caption line may take: the frame less 0.18 in on each side and the
         padding of its box (0.35 of the font size on each side)."""
-        return fw * self.dpi - 2 * 0.18 * self.dpi - 2 * 0.35 * size * self.dpi / 72 - 4
+        return (fw * self.dpi - 2 * 0.18 * self.dpi - 2 * 0.35 * size * self.dpi / 72 - 4
+                - 2 * self.logo_b * self.dpi)
 
     def _prefix_widths(self, text, words: list, size: float) -> list:
         """Estimated width of the first k words (k = 0..n) at `size`: each word and the
@@ -1020,7 +1129,7 @@ class Composer:
         cut with "…" (self.footer_cut)."""
         fw = self.fig_in[0]
         full = self.board["footer"]
-        max_px = fw * self.dpi - 2 * 0.18 * self.dpi
+        max_px = fw * self.dpi - 2 * 0.18 * self.dpi - self.logo_b * self.dpi
         size = self.sizes["footer"]
         while size > FOOTER_MIN and self._text_width(self.footer, full, size) > max_px:
             size -= 1
@@ -1035,7 +1144,8 @@ class Composer:
         self.readout.set_text(max(texts, key=len))         # monospace: the longest is the widest
         read_px = self.readout.get_window_extent(self.renderer).width
         self.readout.set_text("")
-        max_px = fw * self.dpi - read_px - 0.18 * 2 * self.dpi - 0.4 * self.dpi
+        max_px = fw * self.dpi - read_px - 0.18 * 2 * self.dpi - 0.4 * self.dpi \
+            - self.logo_r * self.dpi
         full = self.board["title"]
         title = fig.text(0.18 / fw, 1 - 0.16 / self.fig_in[1], full, ha="left", va="top",
                          fontsize=self.sizes["title"], fontweight="bold", color=self.colors["text"],
@@ -1115,6 +1225,7 @@ def layout_warnings(comp: Composer) -> list:
             out.append({"name": f"guide_hidden_{p.spec['id']}_{i}", "value": 0, "warn_lo": 1,
                         "text": f"panel {p.spec['id']}: guides[{i}] lies outside the axis limits and is not "
                                 f"drawn; set its `at` or `x_range`"})
+    out += theme_warnings(comp)
     w_px, h_px = comp.size
     for p in comp.panels:
         if isinstance(p, TextPanel):
@@ -1150,6 +1261,74 @@ def layout_warnings(comp: Composer) -> list:
                                     f"{_size(ea)} and {_size(eb)} {ua or ''} at {sa:.3g} and {sb:.3g} px "
                                     f"per unit; a viewer compares them as if on one scale. Use the same "
                                     f"box size, or rects in proportion to the boxes".replace("  ", " ")})
+    name = getattr(comp, "theme_name", None)
+    if name:                                    # several themes in one preview: say which one
+        for w in out:
+            if w["name"].startswith(("theme_", "logo_", "frames_white_")):
+                w["text"] = f"theme {name}: {w['text']}"
+    return out
+
+
+def edge_is_white(rgb) -> bool:
+    """True when the outermost rows and columns of a picture are one bright colour: at least
+    80 % of those pixels lie within 8 levels of their median and the median's luminance is above
+    0.5. A picture with a dark or mixed edge is not white."""
+    a = np.asarray(rgb)[..., :3].astype(float)
+    if a.ndim != 3 or a.shape[0] < 2 or a.shape[1] < 2:
+        return False
+    edge = np.concatenate([a[0], a[-1], a[1:-1, 0], a[1:-1, -1]])
+    med = np.median(edge, axis=0)
+    near = np.all(np.abs(edge - med) <= 8, axis=1).mean()
+    lum = themes.luminance("#%02x%02x%02x" % tuple(int(round(v)) for v in med))
+    return bool(near >= 0.8 and lum > WHITE_FRAME_LUMINANCE)
+
+
+def logo_contrast(comp):
+    """(value, text) of the logo check, or None without a logo. The median colour of the pixels
+    with alpha above 0.5 against the plate colour or the background; 0 when none is visible."""
+    arr = comp.logo_pixels
+    if arr is None:
+        return None
+    cfg = comp.theme["logo"]
+    seen = arr[arr[..., 3] > 127][:, :3]
+    if not len(seen):
+        return 0.0, "the logo has no visible pixels"
+    med = "#%02x%02x%02x" % tuple(int(v) for v in np.median(seen, axis=0))
+    behind, what = ((cfg["plate"], "plate") if cfg.get("plate") else (comp.colors["background"], "background"))
+    ratio = themes.contrast(med, behind)
+    return round(ratio, 2), (f"the logo (median colour {med}) has a contrast of {ratio:.1f} against the "
+                             f"{what} {behind}, below {MIN_CONTRAST_LOGO:g}; it is hard to see. Give the "
+                             f"logo a `plate` colour or use another theme")
+
+
+def theme_warnings(comp) -> list:
+    """The warnings about the look: theme colours that miss the text and line contrast, curve
+    colours that are weak against the plot, a logo that melts into its ground, white pictures
+    in a dark film. Always computed, whatever the theme."""
+    out = []
+    for w in themes.contrast_warnings(comp.theme):
+        out.append(w)
+    plot = comp.colors["plot"]
+    for p in comp.panels:
+        for n, item in enumerate(getattr(p, "drawn_colors", [])):
+            ratio = themes.contrast(item["color"], plot)
+            if ratio < MIN_CONTRAST_LINE:
+                hint = ("use a position such as 1, it follows the theme" if item["fixed"]
+                        else "choose another colour or theme")
+                out.append({"name": f"theme_series_contrast_{p.spec['id']}_{n}", "value": round(ratio, 2),
+                            "warn_lo": MIN_CONTRAST_LINE,
+                            "text": f"panel {p.spec['id']}: series {n} ({item['label']}) is drawn in "
+                                    f"{item['color']}, which has a contrast of {ratio:.1f} against the plot "
+                                    f"colour {plot}, below {MIN_CONTRAST_LINE:g}; {hint}"})
+    got = logo_contrast(comp)
+    if got is not None and (got[0] < MIN_CONTRAST_LOGO):
+        out.append({"name": "logo_contrast", "value": got[0], "warn_lo": MIN_CONTRAST_LOGO, "text": got[1]})
+    if themes.luminance(comp.colors["background"]) <= themes.DARK_PLOT_LUMINANCE:
+        for p in comp.panels:
+            if isinstance(p, FramesPanel) and edge_is_white(p.src.png(0)):
+                out.append({"name": f"frames_white_{p.spec['id']}", "value": 1, "warn_hi": 0,
+                            "text": f"panel {p.spec['id']}: its pictures are white and the film is dark. "
+                                    f"That works; for a white film add --theme light"})
     return out
 
 

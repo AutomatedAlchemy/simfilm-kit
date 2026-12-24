@@ -273,7 +273,7 @@ def preview(job: dict) -> None:
     for name, theme in chosen:        # one theme is built and drawn completely before the next
         # the layout warnings are measured on a figure of the storyboard's own size; the
         # tiles are drawn by the same Composer that render uses, at the tile size
-        full = film.Composer(b, b["size"], sources, rng, theme=theme)
+        full = film.Composer(b, b["size"], sources, rng, theme=theme, theme_name=name if several else None)
         for w_ in warnings_for(params, full):
             if w_ not in warnings:
                 warnings.append(w_)

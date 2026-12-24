@@ -51,6 +51,7 @@ CSS_COLORS = {"black": "#000000", "silver": "#c0c0c0", "gray": "#808080", "white
 GUIDE_SHADE = 0.55
 GUIDE_MIN_CONTRAST = 1.25
 DARK_PLOT_LUMINANCE = 0.18
+MIN_TEXT_CONTRAST = 4.5
 
 BUILTIN = {
     "light": {
@@ -159,6 +160,25 @@ def guide_color(series_color, plot="#ffffff") -> tuple:
 
 
 # ── text and lines ──────────────────────────────────────────────────────────
+
+def contrast_warnings(theme: dict) -> list:
+    """Warnings for theme colours below the text contrast 4.5: text, label, muted, axes and
+    end_note against the background, axes against the plot, caption_text against caption_fill.
+    [{name, value, warn_lo, text}], name theme_contrast_KEY."""
+    c = theme["colors"]
+    pairs = [(key, key, "background") for key in ("text", "label", "muted", "axes", "end_note")]
+    pairs += [("axes_plot", "axes", "plot"), ("caption_text", "caption_text", "caption_fill")]
+    out = []
+    for name, key, against in pairs:
+        ratio = contrast(c[key], c[against])
+        if ratio < MIN_TEXT_CONTRAST:
+            out.append({"name": f"theme_contrast_{name}", "value": round(ratio, 2),
+                        "warn_lo": MIN_TEXT_CONTRAST,
+                        "text": f"theme colour {key} {c[key]} has a contrast of {ratio:.1f} against "
+                                f"{against} {c[against]}, below {MIN_TEXT_CONTRAST:g}; the text is hard "
+                                f"to read"})
+    return out
+
 
 def text_sizes(text_scale: float = 1.0) -> dict:
     """The nine text sizes, each rounded to a whole point."""
