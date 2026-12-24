@@ -160,9 +160,9 @@ def test_output_target_is_checked_before_a_run(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("command, bad, good", [
-    ("render", ["film.gif", "film", "film.mp4.txt", "film.webm"], ["film.mp4", "FILM.MP4", "Film.Mp4"]),
-    ("preview", ["sheet.jpg", "sheet", "sheet.png.bak"], ["sheet.png", "SHEET.PNG"]),
-    ("new", ["board.txt", "board", "board.yaml"], ["board.json", "BOARD.JSON"]),
+    ("render", ["film.gif", "film", "film.mp4.txt", "film.webm"], ["film.mp4", "FILM.MP4", "Film.Mp4", ".mp4"]),
+    ("preview", ["sheet.jpg", "sheet", "sheet.png.bak"], ["sheet.png", "SHEET.PNG", ".png"]),
+    ("new", ["board.txt", "board", "board.yaml"], ["board.json", "BOARD.JSON", ".json"]),
 ])
 def test_output_ending_must_match_the_content(command, bad, good, tmp_path, capsys):
     for name in bad:

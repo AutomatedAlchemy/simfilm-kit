@@ -85,9 +85,11 @@ parents with the sha256 of their frames.csv; a render refuses a source that chan
 `render` takes `--draft`, `-o OUT.mp4`, `--np N` (parallel workers, default up to 4),
 `--name`, `--detach` (then `{CMD} wait RUN && {CMD} collect RUN`) and `--json`. The MP4 is
 always `film.mp4` in the render's run folder; `-o` writes a copy of it there as well. `-o`
-must end in `.mp4` (any case), else render exits 2 before it starts. For a GIF make the MP4
+must end in `.mp4` (any case) or name an existing folder (the file then gets the name of the
+run), else render exits 2 before it starts. For a GIF make the MP4
 first and convert it: `ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" film.gif`.
-`preview -o` must end in `.png` and `new -o` in `.json`, with the same exit code. A
+`preview -o` must end in `.png` (or name an existing folder) and `new -o` in `.json`, with the
+same exit code. A
 cancelled render continues from its finished 5-second chunks: `{CMD} resume RUN`.
 
 `preview` draws its tiles from the storyboard and the sources with the same code that
@@ -436,13 +438,14 @@ OUTPUT_ENDINGS = {
 def output_ending_problem(command, value):
     """Message when -o names a file whose ending does not match what the command writes.
 
-    An existing folder is not checked: it receives <run>.<ext> with the right ending."""
+    An existing folder is not checked. render and preview write <run>.<ext> into it; new
+    does not accept a folder and fails later."""
     rule = OUTPUT_ENDINGS.get(command)
     if not rule or not value:
         return None
     ending, what, hint = rule
     path = Path(value).expanduser()
-    if path.is_dir() or path.suffix.lower() == ending:
+    if path.is_dir() or path.name.lower().endswith(ending):
         return None
     return f"-o {value}: {command} writes {what}, so the name must end in {ending}. {hint}".rstrip()
 

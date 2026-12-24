@@ -94,9 +94,9 @@ simfilm-kit --print-skill                               # the full command list
 ```
 
 `-o` must end in the format the command writes: `.mp4` for `render`, `.png` for `preview`,
-`.json` for `new` (any case). Anything else exits with code 2 before the command starts. A
-folder that already exists is also accepted. `render` writes MP4 only. For a GIF, convert
-the MP4 afterwards:
+`.json` for `new` (any case). Anything else exits with code 2 before the command starts.
+`render` and `preview` also accept a folder that already exists; the file then gets the name
+of the run. `render` writes MP4 only. For a GIF, convert the MP4 afterwards:
 
 ```bash
 ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" film.gif
