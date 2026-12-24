@@ -30,15 +30,16 @@ STORYBOARD_VERSION = 1
 PANEL_KINDS = ("frames", "field", "profile", "curve", "text")
 SOURCE_KINDS = ("frames", "field", "profile")
 TOP_KEYS = {"version", "size", "fps", "duration_s", "title", "sync", "panels", "captions",
-            "footer", "end_note", "lang", "readout"}
+            "footer", "end_note", "lang", "readout", "theme"}
 SYNC_KEYS = {"quantity", "from", "to", "segments", "mixed_units"}
 PANEL_KEYS = {"id", "kind", "source", "rect", "sync_column", "label", "field", "profile",
               "curve", "text"}
 FIELD_KEYS = {"cmap", "vmin", "vmax", "interpolate", "label"}
-PROFILE_KEYS = {"xlim", "ylim", "reference", "xlabel", "ylabel", "legend", "legend_loc"}
+CURVE_LOOK_KEYS = {"color", "width", "style"}
+PROFILE_KEYS = {"xlim", "ylim", "reference", "xlabel", "ylabel", "legend", "legend_loc"} | CURVE_LOOK_KEYS
 CURVE_KEYS = {"x", "y", "xscale", "yscale", "logx", "logy", "ghost", "xlabel", "ylabel",
-              "guides", "xlim", "ylim", "series", "label", "marker", "legend_loc"}
-SERIES_KEYS = {"source", "x", "y", "label"}
+              "guides", "xlim", "ylim", "series", "label", "marker", "legend_loc"} | CURVE_LOOK_KEYS
+SERIES_KEYS = {"source", "x", "y", "label"} | CURVE_LOOK_KEYS
 GUIDE_KEYS = {"slope", "label", "at", "series", "x_range"}
 TEXT_KEYS = {"body"}
 LANGS = ("de", "en")
@@ -179,6 +180,8 @@ def validate(board) -> dict:
                          f"a film needs at least 2")
     if n > MAX_FRAMES:
         raise BoardError(f"duration_s: {n} frames is more than {MAX_FRAMES}")
+    if "theme" in board:
+        _themes().check_spec(board["theme"])
     _need_str("title", board.get("title"))
     _need_str("footer", board.get("footer"))
     _need_str("end_note", board.get("end_note"))
@@ -275,6 +278,7 @@ def validate(board) -> dict:
                 raise BoardError(f"{where}.profile.legend: needs [\"simulation label\", "
                                  f"\"reference label\"], got {leg!r}")
             _need_legend_loc(f"{where}.profile.legend_loc", p.get("legend_loc"))
+            _need_curve_look(f"{where}.profile", p)
         if panel.get("curve") is not None:
             _validate_curve(f"{where}.curve", panel["curve"], kind,
                             has_source=bool(panel.get("source")))
@@ -312,6 +316,7 @@ def _validate_curve(where: str, c, kind: str, has_source: bool = True) -> None:
     if c.get("marker") is not None and c["marker"] not in MARKERS:
         raise BoardError(f"{where}.marker: must be one of {', '.join(MARKERS)}, got {c['marker']!r}")
     _need_legend_loc(f"{where}.legend_loc", c.get("legend_loc"))
+    _need_curve_look(where, c)
     series = c.get("series")
     if series is not None:
         if not isinstance(series, list) or not series:
@@ -322,6 +327,7 @@ def _validate_curve(where: str, c, kind: str, has_source: bool = True) -> None:
             _need_str(f"{where}.series[{i}].x", s.get("x"))
             _need_str(f"{where}.series[{i}].y", s.get("y"), allow_none=False)
             _need_str(f"{where}.series[{i}].label", s.get("label"))
+            _need_curve_look(f"{where}.series[{i}]", s)
     elif kind == "curve" and (not isinstance(c.get("y"), str) or not c.get("y")):
         raise BoardError(f"{where}.y: needs the name of a column, got {c.get('y')!r}")
     else:
@@ -358,6 +364,33 @@ def _validate_curve(where: str, c, kind: str, has_source: bool = True) -> None:
         if xr is not None and (not isinstance(xr, list) or len(xr) != 2
                                or not all(_is_num(v) and v > 0 for v in xr) or not xr[0] < xr[1]):
             raise BoardError(f"{where}.guides[{i}].x_range: needs [x0, x1] with 0 < x0 < x1, got {xr!r}")
+
+
+def _need_curve_look(where: str, d: dict) -> None:
+    """The keys color, width and style of one curve (or profile line); null leaves them out."""
+    th = _themes()
+    color = d.get("color")
+    if color is not None:
+        if isinstance(color, bool) or not (isinstance(color, int) and color >= 1
+                                           or th.normalize_color(color)):
+            raise BoardError(f"{where}.color: needs a position (1, 2, ...) or a colour, got {color!r}")
+    width = d.get("width")
+    if width is not None and (not _is_num(width) or not 1 <= width <= 8):
+        raise BoardError(f"{where}.width: needs a number from 1 to 8 (pt), got {width!r}")
+    style = d.get("style")
+    if style is not None and style not in th.STYLE_NAMES:
+        raise BoardError(f"{where}.style: must be one of {', '.join(th.STYLE_NAMES)}, "
+                         f"got {style!r}")
+
+
+def _themes():
+    """The themes module, imported when needed: board.py is read as `simfilm.board` by the kit
+    and as `board` by the engine, and themes.py imports BoardError from it."""
+    try:
+        from . import themes
+    except ImportError:
+        import themes
+    return themes
 
 
 def _need_legend_loc(where: str, value) -> None:
@@ -826,10 +859,19 @@ def curve_series(board: dict, panel: dict) -> list:
     out = []
     if panel.get("source") and c.get("y"):
         out.append({"source": panel["source"], "x": c.get("x") or sync_column(board, panel),
-                    "y": c["y"], "label": c.get("label") or panel.get("label") or c["y"]})
+                    "y": c["y"], "label": c.get("label") or panel.get("label") or c["y"],
+                    **_look(c)})
     for s in c.get("series") or []:
         out.append({"source": s["source"], "x": s.get("x") or c.get("x") or sync_column(board, panel),
-                    "y": s["y"], "label": s.get("label") or s["source"]})
+                    "y": s["y"], "label": s.get("label") or s["source"], **_look(s)})
+    return out
+
+
+def _look(d: dict) -> dict:
+    """The keys color, width and style of one curve that are set; a colour name becomes #rrggbb."""
+    out = {k: d[k] for k in ("color", "width", "style") if d.get(k) is not None}
+    if isinstance(out.get("color"), str):
+        out["color"] = _themes().normalize_color(out["color"])
     return out
 
 
@@ -1304,9 +1346,10 @@ def _positive(film, x: str, y: str) -> bool:
     return bool(pts) and all(b > 0 for b in pts)
 
 
-def image_aspect(film):
+def image_aspect(film, mfac: float = 1.0):
     """(width / height of the drawn image, horizontal and vertical margin in pixels at
-    1080p) for a field or frames source; None for a profile (no fixed aspect)."""
+    1080p) for a field or frames source; None for a profile (no fixed aspect). mfac is the
+    margin factor of the theme (themes.margin_factor)."""
     dpi = 100.0
     label = LABEL_IN * dpi
     try:
@@ -1315,9 +1358,9 @@ def image_aspect(film):
             ext = film.meta.get("extent")
             if isinstance(ext, list) and len(ext) == 4 and all(_is_num(v) for v in ext) \
                     and ext[1] != ext[0] and ext[3] != ext[2]:
-                aspect, m = abs(ext[1] - ext[0]) / abs(ext[3] - ext[2]), FIELD_MARGINS_AXES
+                aspect, m = abs(ext[1] - ext[0]) / abs(ext[3] - ext[2]), field_margins(True, mfac)
             else:
-                aspect, m = shape[2] / shape[1], FIELD_MARGINS_PLAIN
+                aspect, m = shape[2] / shape[1], field_margins(False, mfac)
         elif film.kind == "frames":
             first = film.rows[0][film.header.index("file")]
             w, h = png_size(film.dir / (f"{first:g}" if isinstance(first, float) else str(first)))
@@ -1409,9 +1452,14 @@ def _row(k: int, left, right, y, h, gap, cols=None) -> list:
 
 
 def new_board(sources: list, sync: str | None = None, title: str | None = None,
-              mixed_units: bool = False, language: str = "de") -> dict:
+              mixed_units: bool = False, language: str = "de", theme=None,
+              mfac: float = 1.0) -> dict:
     """A storyboard for [(spec, Film)]: one panel per source, one curve panel per y
-    column of the sources with a curves.csv (pick_y; sources with the same y share it)."""
+    column of the sources with a curves.csv (pick_y; sources with the same y share it).
+
+    theme is written as the storyboard's `theme` when given. mfac is the margin factor of
+    that theme for the layout. When two or more sources have a profile or curve panel, each
+    gets `color` 1, 2, 3, ... in command-line order, the same number in all its panels."""
     if not sources:
         raise BoardError("new: needs at least one source")
     q = sync or sources[0][1].meta.get("sync_default") or "t"
@@ -1429,7 +1477,10 @@ def new_board(sources: list, sync: str | None = None, title: str | None = None,
         if y and curve_ready(film, q, y):
             groups.setdefault(y, []).append({"source": spec, "y": y, "film": film,
                                              "label": film.meta.get("title") or film.name})
-    rects = fit_layout([image_aspect(f) for _, f in sources], len(groups))
+    in_curve = {s["source"] for g in groups.values() for s in g}
+    drawn = [spec for spec, film in sources if film.kind == "profile" or spec in in_curve]
+    numbers = {spec: n for n, spec in enumerate(dict.fromkeys(drawn), 1)} if len(set(drawn)) > 1 else {}
+    rects = fit_layout([image_aspect(f, mfac) for _, f in sources], len(groups))
     panels = []
     for i, (spec, film) in enumerate(sources):
         panel = {"id": chr(ord("a") + i) if i < 26 else f"p{i}", "kind": film.kind, "source": spec,
@@ -1446,6 +1497,8 @@ def new_board(sources: list, sync: str | None = None, title: str | None = None,
             panel["profile"] = {"ylim": ylim, "reference": (film.dir / "reference.npy").is_file(),
                                 "xlabel": film.meta.get("x_label") or "x",
                                 "ylabel": film.meta.get("field_label") or film.meta.get("y_label") or ""}
+            if spec in numbers:
+                panel["profile"]["color"] = numbers[spec]
             # data that leave vmin..vmax (an unstable scheme) would cover any legend place
             # inside the fixed axes, so the legend goes to the right of them
             span = npy_range(film.dir / "profile.npy") if ylim else None
@@ -1466,12 +1519,17 @@ def new_board(sources: list, sync: str | None = None, title: str | None = None,
                  "xlabel": xlabel, "ylabel": ylabel, "label": first["label"], "guides": []}
         if len(series) > 1:
             curve["series"] = [{"source": s["source"], "y": y, "label": s["label"]} for s in series[1:]]
+        if numbers:
+            curve["color"] = numbers[first["source"]]
+            for entry in curve.get("series", []):
+                entry["color"] = numbers[entry["source"]]
         panels.append({"id": "curve" if len(groups) == 1 else f"curve{g + 1}", "kind": "curve",
                        "source": first["source"], "rect": rects[len(sources) + g], "sync_column": q,
                        "label": first["label"] if len(series) == 1 else ylabel, "curve": curve})
     return validate({
         "version": STORYBOARD_VERSION,
         "lang": language,
+        **({"theme": theme} if theme is not None else {}),
         "size": [1920, 1080], "fps": 30, "duration_s": 20,
         "title": title or " / ".join(f.meta.get("title") or f.name for _, f in sources),
         "sync": {"quantity": q, "from": None, "to": None, "segments": [],
