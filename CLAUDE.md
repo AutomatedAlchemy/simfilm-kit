@@ -13,6 +13,7 @@ simrun repository (`docs/common.md` only links to it).
 | `main.py` | any python 3.9+, stdlib only | CLI, `--advertise` guard first, skill text, source resolution, simrun calculations |
 | `board.py` | both sides, stdlib only | storyboard validation, τ mapping, frame choice, film-folder reader, `new` layout |
 | `video.py` | kit side, stdlib only | `import-video`: ffprobe, frame plan, ffmpeg decode, frames.csv/meta.json/curves.csv |
+| `themes.py` | both sides, stdlib only (a worker file, staged with the run) | built-in themes, lookup, merge, validation, contrast and colour-vision checks, staging of font and logo files |
 | `film.py` | engine | matplotlib composer (one figure, artists updated per frame), contact sheet |
 | `worker.py` | engine | jobs `render`, `preview`, `export-manim`, `demo` in a run folder |
 | `demo.py` | engine | three synthetic sources: diffusing profile, coarsening field, tensile PNG frames |
@@ -54,6 +55,14 @@ simrun repository (`docs/common.md` only links to it).
   `unit_t`. Two different non-empty units are refused (the message lists each source with
   its unit) unless `sync.mixed_units` is true (`new --mixed-units`); then the τ readout
   shows no unit. A source without a unit next to one with a unit gives a warning.
+- Look: a storyboard names a `theme` (built-in `light`, `dark`, `contrast`, or a JSON file, or a
+  list merged left to right over `light`). `new` writes `dark`; a storyboard without the key is
+  light, so old ones keep their pixels (tested against the 0.1.0 output). `film.py` draws every
+  colour, text size, line width and margin from the theme: a new drawn element takes them from
+  there and has no colour or size of its own. The resolved theme is staged into the run as
+  `inputs/theme*.json` with a sha256 in `params.theme`; a changed theme is refused on resume.
+  Reader: `docs/themes.md`. Font files are not shipped (a theme names a file); the README picture
+  gets them from `docs/make_theme_sources.py`.
 - Field rows: row 0 of `field[k]` is y0, drawn at the bottom (matches meso-kit's `extent`).
 - Text is drawn plain (`parse_math=False`). A too long panel label is cut with "…".
 - τ mapping: output frame n of N shows τ at fraction n / (N − 1), so the first frame shows

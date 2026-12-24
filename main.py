@@ -21,7 +21,7 @@ from pathlib import Path
 SCRIPT_PATH = Path(__file__).resolve()
 SCRIPT_DIR = SCRIPT_PATH.parent
 PACKAGE = "simfilm"
-KIT_VERSION = "0.1.0"
+KIT_VERSION = "0.2.0"
 SKILL_NAME = "simfilm-kit"
 SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
 SKILL_FILE = SKILL_DIR / "SKILL.md"
@@ -49,7 +49,7 @@ CMD = "simfilm-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Make videos from simulation runs with simfilm-kit — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4 (draft 480p or final 1080p), look at a contact sheet of the film without playing it, inspect a film/ folder, export a field run for manim-kit's sim template, or import a measured slow-motion video as a source on its real time scale. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder", "put my 240 fps slow-motion clip next to the simulation"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern", "Zeitlupenvideo neben die Simulation". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
+description: Make videos from simulation runs with simfilm-kit — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4 (draft 480p or final 1080p), choose a look (dark mode, light, high contrast, colour-blind safe) or your own colours, font and logo, look at a contact sheet of the film without playing it, inspect a film/ folder, export a field run for manim-kit's sim template, or import a measured slow-motion video as a source on its real time scale. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder", "put my 240 fps slow-motion clip next to the simulation", "make the video dark", "use our logo"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern", "Zeitlupenvideo neben die Simulation", "dunkles Design", "Farben ändern", "andere Schriftart". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
 ---
 
 # simfilm-kit: videos from simulation runs
@@ -108,7 +108,7 @@ title does not fit beside the readout even at 20 pt (`title_cut`; a long title f
 shrinks from 27 pt); caption N (index in `captions`, from 0) is cut (`caption_cut_N`); the
 footer is cut (`footer_cut`); a character is not in the font DejaVu Sans and shows as an
 empty box (`glyph_missing`, names the character); a guide lies wholly outside the axis
-limits and is not drawn (`guide_hidden_ID_I`).
+limits and is not drawn (`guide_hidden_ID_I`). The look adds four more, see Look.
 
 Captions and the footer are measured before drawing. In a 16:9 film (any size) a caption
 line at 22 pt holds about 116 characters of German text. A longer caption is wrapped to
@@ -117,6 +117,51 @@ characters); beyond that it is cut with "…". A line break written in the capti
 kept. A two-line caption reaches 1.2 in (11 % of the height) above the bottom edge, so it
 covers the lowest 0.35 in of panels that end at 92 %. The footer is one line: about 180
 characters at 15 pt, then it shrinks to 11 pt (about 240 characters), then it is cut.
+These counts hold for DejaVu Sans at `text_scale` 1; another font or scale changes them.
+
+## Look (themes)
+
+A theme sets colours, text size, line width, an own font file and a logo. Built in: `light`
+(white, the look before 0.2.0 with new curve colours that colour-blind viewers can tell apart),
+`dark` (dark background, for screens and slides) and `contrast` (black on white, larger text and
+thicker lines, for a projector or print). `new` writes `"theme": "dark"`. A storyboard without
+`theme` is light, so old ones keep their look; `--theme light` makes a white film for papers and
+white slides. `render`, `preview` and `new` take `--theme`: a name, a theme file, or several joined
+by commas, later ones on top (`--theme dark,lab-logo.json` is dark with the logo of the file).
+
+```bash
+{CMD} themes                                     # the built-in themes and your own files; `themes dark` shows every colour with its contrast
+{CMD} preview demo-board.json --theme light --theme dark --theme contrast -o demo-looks.png   # one block of tiles per look
+{CMD} preview demo-board.json --at 100 --theme light -o slide.png   # one bare frame at the value 100 of the sync quantity, for a slide
+{CMD} render demo-board.json --draft --theme light -o demo-light.mp4   # the same film in white
+```
+
+In the storyboard: `"theme": "dark"`, `"theme": "lab.json"` or a list
+`["dark", "lab-logo.json", {{"text_scale": 1.1}}]`. A theme file is JSON with the optional keys
+`colors` (15 named colours, `#rrggbb`), `series_colors` (1 to 12 curve colours), `text_scale`
+(0.75 to 1.2), `line_scale` (0.6 to 2), `font` and `logo`:
+
+```json
+{{"colors": {{"background": "#fbf3e4", "plot": "#fbf3e4"}}, "series_colors": ["#b3401e", "#1d5c63"],
+ "font": {{"regular": "fonts/LabSerif.ttf", "bold": "fonts/LabSerif-Bold.ttf"}},
+ "logo": {{"file": "lab-logo.png", "place": "top right", "plate": null}}}}
+```
+
+- Own themes: `NAME.json` in `~/.config/simfilm/themes/` (env `SIMFILM_THEMES`) is found by name.
+  A value with `/` or ending in `.json` is a path (relative to the storyboard).
+- A built-in theme sets colours and scales, never font or logo, so a logo file works before or after
+  `dark`. `colors` merges key by key, every other key replaces. `null` clears `font` or `logo`.
+- A curve takes its colour as a position in the theme's list (`"color": 2`, follows the theme) or a
+  fixed `"#d55e00"`; `"width"` (pt) and `"style"` (solid, dashed, dotted, dashdot, shortdash,
+  longdashdot) also work per curve and per series. `new` gives each run one colour in all its panels.
+- Font: a `.ttf` or `.otf` file, not a family name. Logo: PNG or JPEG, `top right` or
+  `bottom right`, optional `plate` colour behind it. No font or logo ships with the kit.
+- Warnings (status `warn`, exit code unchanged): a text colour with a contrast below 4.5
+  (`theme_contrast_KEY`), a curve drawn with a contrast below 3 against the plot
+  (`theme_series_contrast_ID_N`), a logo that melts into its ground (`logo_contrast`), white
+  pictures in a dark film (`frames_white_ID`; add `--theme light`).
+- The old six curve colours come back with `"theme": {{"series_colors": ["#1f6fd1", "#d1495b",
+  "#2a9d5c", "#e08e0b", "#7b4fc4", "#00838f"]}}`. Details and all values: `docs/themes.md`.
 
 ## Storyboard (version 1)
 
@@ -138,7 +183,7 @@ all y values are above 0, so slope guides can be added. Sources whose sync quant
 `render` and `preview` refuse a wrong storyboard and name the field.
 
 ```json
-{{"version": 1, "lang": "de", "readout": "snapshot", "size": [1920, 1080], "fps": 30, "duration_s": 20, "title": "Explizit gegen implizit",
+{{"version": 1, "lang": "de", "theme": "dark", "readout": "snapshot", "size": [1920, 1080], "fps": 30, "duration_s": 20, "title": "Explizit gegen implizit",
  "sync": {{"quantity": "t", "from": null, "to": null, "segments": [{{"until": 0.05, "share": 0.4}}]}},
  "panels": [
   {{"id": "a", "kind": "profile", "source": "meso-kit:diffusion-3", "rect": [0.01, 0.085, 0.48, 0.835],
@@ -1249,6 +1294,9 @@ def cmd_doctor(args) -> int:
     report["engine"]["source"] = engine_source()[1]
     report["disk"] = simrun.free_space(KIT)
     report["runs"] = str(KIT.runs_root())
+    own = [t for t in themes.list_themes() if t["origin"] != "built-in"]
+    report["themes"] = {"folder": str(themes.folder()), "own": len(own),
+                        "broken": [t["name"] for t in own if t["error"]]}
     report["skill"] = {"status": _skill_status(), "file": str(SKILL_FILE)}
     ok = bool(ffmpeg and ffprobe and report["ffmpeg"]["libx264"] and report["engine"]["ok"]
               and report["disk"]["ok"])
@@ -1276,6 +1324,9 @@ def cmd_doctor(args) -> int:
                                                  else f" - below {d['warn_gb']:g} GB")
     print(f"disk:     {d['free_gb']:.1f} GB free at {d['path']}{note}")
     print(f"runs:     {report['runs']}")
+    t = report["themes"]
+    print(f"themes:   {t['folder']}, {t['own']} own theme{'' if t['own'] == 1 else 's'}"
+          + (f", broken: {', '.join(t['broken'])}" if t["broken"] else ""))
     print(f"skill:    {report['skill']['status']} ({SKILL_FILE})")
     return 0 if ok else 1
 

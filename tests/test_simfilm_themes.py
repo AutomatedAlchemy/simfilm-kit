@@ -1067,3 +1067,27 @@ def test_an_old_run_without_a_theme_still_resumes_and_is_collected(tmp_path, run
     assert main.simrun.execute(run) == 0
     result = main.simrun.collect(main.KIT, run)
     assert result["checks_summary"] in ("pass", "warn") and result["sheet"]["themes"] == ["light"]
+
+
+# ── skill text and doctor ───────────────────────────────────────────────────
+
+def test_skill_description_names_the_look_and_stays_within_the_limit():
+    line = [ln for ln in main.SKILL_MD_CONTENT.splitlines() if ln.startswith("description: ")][0]
+    text = line[len("description: "):]
+    assert len(text) <= 1536 and ": " not in text
+    for phrase in ("dark mode", "high contrast", "colour-blind", "logo", "dunkles Design", "Farben ändern",
+                   "Schriftart"):
+        assert phrase in text, phrase
+    assert '"theme": "dark"' in main.SKILL_MD_CONTENT and "## Look (themes)" in main.SKILL_MD_CONTENT
+
+
+def test_doctor_names_the_theme_folder_and_counts_own_themes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SIMFILM_THEMES", str(tmp_path))
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
+    write(tmp_path / "mine.json", {"series_colors": ["#112233"]})
+    write(tmp_path / "bad.json", {"series_colours": []})
+    main.main(["doctor", "--json"])
+    got = json.loads(capsys.readouterr().out)["themes"]
+    assert got == {"folder": str(tmp_path), "own": 2, "broken": ["bad"]}
+    main.main(["doctor"])
+    assert f"themes:   {tmp_path}, 2 own themes, broken: bad" in capsys.readouterr().out
