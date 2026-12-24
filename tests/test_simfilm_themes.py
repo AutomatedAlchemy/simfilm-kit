@@ -663,8 +663,12 @@ def test_new_command_writes_dark_light_or_the_file_asked_for(tmp_path, capsys):
     lab = write(tmp_path / "plain.json", {"series_colors": ["#112233", "#445566"]})
     assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", str(lab)]) == 0
     text = capsys.readouterr().out
-    assert json.loads(out.read_text())["theme"] == os.path.relpath(lab, out.parent)     # the file, as asked
+    assert json.loads(out.read_text())["theme"] == str(lab.resolve())      # outside the storyboard's folder: absolute
+    below = write(out.parent / "plain2.json", {"series_colors": ["#112233", "#445566"]})
+    assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", str(below)]) == 0
+    assert json.loads(out.read_text())["theme"] == "plain2.json"          # below it: relative
     assert f"(light background; for a dark one: --theme dark,{lab})" in text
+    capsys.readouterr()
     paper = lab_theme(tmp_path)                                  # sets a background of its own
     assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", str(paper)]) == 0
     assert "light background" not in capsys.readouterr().out

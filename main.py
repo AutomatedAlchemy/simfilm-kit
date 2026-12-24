@@ -889,8 +889,9 @@ def _warn(rng: dict) -> None:
 def _new_theme(text, out: Path) -> tuple:
     """(the `theme` value of a new storyboard, the line `new` prints about it).
 
-    No --theme: "dark". With --theme T: exactly T; a file counts from the folder of the
-    storyboard, so it is written relative to it. A file theme without a background is light, and
+    No --theme: "dark". With --theme T: exactly T; a file lying below the folder of the
+    storyboard is written relative to it, any other file with its absolute path. A file theme
+    without a background is light, and
     the line says how to get a dark one."""
     if text is None:
         return "dark", "theme: dark (for a white background: --theme light)"
@@ -900,7 +901,10 @@ def _new_theme(text, out: Path) -> tuple:
     for part in parts:
         if themes.is_path(part):
             path = Path(part).expanduser().resolve()
-            part = os.path.relpath(path, out.parent.resolve())
+            try:
+                part = path.relative_to(out.parent.resolve()).as_posix()
+            except ValueError:
+                part = str(path)
         fixed.append(part)
     note = f"theme: {text}"
     builtin = any(layer["kind"] == "built-in" for layer in layers)
