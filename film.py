@@ -67,6 +67,7 @@ MIN_CONTRAST_LINE = 3.0
 MIN_CONTRAST_LOGO = 2.0
 WHITE_FRAME_LUMINANCE = 0.5
 _MATH_KEYS = ("fontset", "rm", "it", "bf", "cal")
+POWER_CHARS = "0123456789\u2212"     # what the powers of ten on a log axis are made of (minus sign included)
 
 
 def register_font(font) -> None:
@@ -85,6 +86,18 @@ def register_font(font) -> None:
     mgr._findfont_cached.cache_clear()
 
 
+def font_has_power_chars(font) -> bool:
+    """True when every font file of the theme has the digits and the minus sign U+2212. Mathtext
+    draws a power of ten (10^-1) in the font of the tick label and does not fall back per
+    character, so a font without one of them would give a box in place of it."""
+    from matplotlib.ft2font import FT2Font
+    for path in {str(font["regular"]), str(font.get("bold") or font["regular"])}:
+        cmap = FT2Font(path).get_charmap()
+        if any(ord(c) not in cmap for c in POWER_CHARS):
+            return False
+    return True
+
+
 def setup_matplotlib(theme=None) -> None:
     """Set every rcParam a theme decides: font sizes, colours and the widths of axes, ticks
     and grid. Called by each Composer, so a theme never leaks into the next one."""
@@ -92,10 +105,10 @@ def setup_matplotlib(theme=None) -> None:
     c = theme["colors"]
     font = theme.get("font")
     register_font(font)
-    if font:
+    if font and font_has_power_chars(font):
         math = {"mathtext.fontset": "custom", "mathtext.rm": FONT_FAMILY, "mathtext.it": FONT_FAMILY + ":italic",
                 "mathtext.bf": FONT_FAMILY + ":bold", "mathtext.cal": FONT_FAMILY}
-    else:
+    else:                # no font, or one without digits or minus sign: the powers stay DejaVu Sans
         math = {f"mathtext.{k}": matplotlib.rcParamsDefault[f"mathtext.{k}"] for k in _MATH_KEYS}
     matplotlib.rcParams.update(math)
     # mathtext keeps parsed strings; they depend on the font set
@@ -710,6 +723,8 @@ class CurvePanel(Panel):
         for log, axis, lim in ((self.logx, self.ax.xaxis, self.ax.get_xlim()),
                                (self.logy, self.ax.yaxis, self.ax.get_ylim())):
             ticks = decade_ticks(*lim) if log else []
+            if log and self.comp.theme.get("font") and not font_has_power_chars(self.comp.theme["font"]):
+                axis.set_tick_params(which="both", labelfontfamily=FONT)     # the powers in DejaVu Sans
             if ticks:
                 axis.set_major_locator(FixedLocator(ticks))
                 if len(ticks) > 1 and ticks[1] / ticks[0] > 10:

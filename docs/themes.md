@@ -208,7 +208,8 @@ In `curve` (first series), in each entry of `curve.series`, and `color` and `wid
 - Without a bold file the regular file is used for bold text too. Italic text uses the regular file.
 - Single characters the font lacks (for example σ or τ) are taken from DejaVu Sans. `glyph_missing`
   stays for characters that neither font has.
-- Powers of ten on log axes are drawn in the font too.
+- Powers of ten on log axes are drawn in the font too. If the font lacks a digit or the minus sign
+  (U+2212), they are drawn in DejaVu Sans, because mathtext cannot take single characters from another font.
 - The readout stays DejaVu Sans Mono, because the digits of a proportional font move while the film runs.
 - The text panel breaks its lines by the width of the font. Captions, title and footer are fitted by
   measuring the drawn text and need nothing else.

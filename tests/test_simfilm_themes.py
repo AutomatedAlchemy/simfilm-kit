@@ -791,13 +791,65 @@ def test_the_default_font_comes_back_after_a_theme_with_a_font(tmp_path):
     assert np.array_equal(before, plain.draw(1.0))          # no leftover of the font, also in the exponents
 
 
-def test_a_font_changes_the_pixels_and_the_exponents_of_a_log_axis(tmp_path):
+def log_tick_pixels(comp, frame):
+    """The pixels of the tick labels of the curve panel's log axes, one crop per label."""
+    np = pytest.importorskip("numpy")
+    panel = next(p for p in comp.panels if getattr(p, "logy", False))
+    h = frame.shape[0]
+    crops = []
+    for axis in (panel.ax.xaxis, panel.ax.yaxis):
+        for t in axis.get_ticklabels():
+            if t.get_text():
+                box = t.get_window_extent(comp.renderer)
+                crops.append(frame[h - int(np.ceil(box.y1)):h - int(box.y0), int(box.x0):int(np.ceil(box.x1))].ravel())
+    assert crops
+    return np.concatenate(crops)
+
+
+def font_without_minus(tmp_path, drop="\u2212"):
+    """DejaVu Sans without one character (a copy made for this test)."""
+    pytest.importorskip("fontTools")
+    from fontTools import subset
+    from fontTools.ttLib import TTFont
+    path = mpl_font_file("DejaVuSans.ttf")
+    keep = [c for c in TTFont(path).getBestCmap() if chr(c) not in drop]
+    options = subset.Options()
+    options.layout_features = ["*"]
+    font = TTFont(path)
+    sub = subset.Subsetter(options)
+    sub.populate(unicodes=keep)
+    sub.subset(font)
+    out = tmp_path / "NoMinus.ttf"
+    font.save(out)
+    return str(out)
+
+
+def test_a_font_changes_the_pixels_of_the_powers_of_ten_on_a_log_axis(tmp_path):
     film = _film_module()
     np = pytest.importorskip("numpy")
     s = two_runs(tmp_path)
-    plain = compose(film, all_kinds(), s, title="Titel").draw(1.0)
-    serif = compose(film, all_kinds(), s, theme={"font": mpl_font_file("DejaVuSerif.ttf")}, title="Titel").draw(1.0)
-    assert not np.array_equal(plain, serif)
+    plain = compose(film, all_kinds(), s, title="Titel")
+    serif = compose(film, all_kinds(), s, theme={"font": mpl_font_file("DejaVuSerif.ttf")}, title="Titel")
+    a, b = log_tick_pixels(plain, plain.draw(1.0)), log_tick_pixels(serif, serif.draw(1.0))
+    assert a.shape != b.shape or not np.array_equal(a, b)
+
+
+@pytest.mark.parametrize("drop", ["\u2212", "0123456789"])
+def test_a_font_without_the_minus_or_the_digits_keeps_the_powers_of_ten_readable(tmp_path, drop):
+    film = _film_module()
+    np = pytest.importorskip("numpy")
+    import warnings
+    s = two_runs(tmp_path)
+    plain = compose(film, all_kinds(), s, title="Titel")
+    want = log_tick_pixels(plain, plain.draw(1.0))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        comp = compose(film, all_kinds(), s, theme={"font": font_without_minus(tmp_path, drop)}, title="Titel")
+        got = log_tick_pixels(comp, comp.draw(1.0))
+    assert not [w for w in caught if "glyph" in str(w.message).lower()]       # no box for a dummy symbol
+    assert comp.missing_glyphs == []
+    assert np.array_equal(got, want)     # the powers are DejaVu Sans, as without a font
+    assert any(t.get_fontfamily() == [film.FONT] for t in comp.panels[3].ax.get_yticklabels() if t.get_text())
 
 
 def edge_of(comp, artist):
