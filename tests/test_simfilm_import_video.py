@@ -186,6 +186,7 @@ def test_film_clock_curves_are_not_shifted(clip, tmp_path, capsys):
     assert (run / "film" / "curves.csv").read_text().splitlines() == \
         ["t,x_px,v_px_s", "-0.05,0,480", "0,24.0,480", "0.05,48.00,"]
     assert _rows(run)[12]["t"] == "0"
+    assert json.loads((run / "result.json").read_text())["video"]["film_clock_curves"] is True
     code, _, err = _run([clip, "--capture-fps", FPS, "--film-clock-curves", "-o", tmp_path / "r2"], capsys)
     assert code == 2 and "--film-clock-curves: needs --curves" in err
     assert not (tmp_path / "r2").exists()
@@ -198,6 +199,7 @@ def test_curve_stays_an_abbreviation_of_curves(clip, tmp_path, capsys):
     code, _, err = _run([clip, "--capture-fps", FPS, "--t0-frame", 12, "--curve", track, "-o", run], capsys)
     assert code == 0, err
     assert (run / "film" / "curves.csv").read_text().splitlines() == ["t,x_px", "0,24.0"]
+    assert "film_clock_curves" not in json.loads((run / "result.json").read_text())["video"]
 
 
 @pytest.mark.parametrize("text, needle", [

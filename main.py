@@ -260,7 +260,8 @@ like a kit run. `import-video` needs ffmpeg 5.1 or newer and ffprobe, no engine 
   `--film-clock-curves` says the t of the file is already on the film's clock (t = 0 at
   t0, as in `frames.csv`): then t is copied unchanged. It needs `--curves`.
 - result.json `video`: source file name (no folder), capture and container fps, frames in
-  the file, first and last frame, every, crop, t0, size. Checks: `frames`, `files_ok`,
+  the file, first and last frame, every, crop, t0, size, and `film_clock_curves: true` when
+  that option was given (the key is absent otherwise). Checks: `frames`, `files_ok`,
   `t_first`, `t_last`, `width`, `height`.
 - Bad input exits 2 and names the option. A non-empty `RUN_DIR` is refused unless
   `--force`, which replaces `film/` and the run files and keeps other files.
@@ -988,6 +989,8 @@ def _import_video(args) -> int:
          "start": args.start, "end": args.end, "t0": p["t0"], "t0_frame": p["t0_frame"],
          "t_first": video.frame_time(p["kept"][0], fps, p), "t_last": video.frame_time(p["kept"][-1], fps, p),
          "curves": Path(args.curves).name if args.curves else None}
+    if args.film_clock_curves:
+        v["film_clock_curves"] = True
 
     if args.force and out.is_dir():
         _remove_entries(out, RUN_ENTRIES)

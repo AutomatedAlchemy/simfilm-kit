@@ -96,7 +96,7 @@ simrun repository (`docs/common.md` only links to it).
   = n / capture_fps − t0; `--start`/`--end` are inclusive on that clock; `--t0-frame` gives
   t0 = N / capture_fps. frames.csv `frame,t,source_frame,file`; meta.json has only contract
   fields (`note` says the sampling); source name, capture and container fps, frame range,
-  every, crop and t0 are in result.json `video`. curves.csv: input t minus t0 (input t
+  every, crop and t0 are in result.json `video` (also `film_clock_curves: true`, only when that option was given). curves.csv: input t minus t0 (input t
   unchanged with `--film-clock-curves`), other cells copied as text. Bad input exits 2 (`video.VideoError`, message names the option); a
   non-empty `-o` needs `--force`, which replaces `film/` and the run files only.
 - export-manim: `u` in [−0.6, 0.6] (symmetric about 0 when both signs, else min..max);
