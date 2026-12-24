@@ -40,8 +40,8 @@ Both runs come from fem-kit. simfilm-kit puts them on one time axis. A golf ball
 21.3 mm, 46 g) arrives at 1 m/s. On the thin layer the force peaks at 149 N and the contact
 lasts 1.3 ms. On the thick one it peaks at 65 N and lasts 2.9 ms. These are model results.
 The grey area above the rubber is the ball and the air together. The colour scale ends at
-0.6 MPa, so all higher values have the same yellow. The thin layer reaches 1.6 MPa. The clock at the top right counts seconds, the force
-axis is in ms.
+0.6 MPa, so all higher values have the same yellow. The thin layer reaches 1.6 MPa. The clock
+at the top right counts seconds, the time axis of the force plot is in ms.
 
 ```bash
 export FEM_KIT_RUNS=./runs
