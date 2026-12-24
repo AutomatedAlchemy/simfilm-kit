@@ -382,3 +382,138 @@ def test_a_position_beyond_the_list_starts_again():
 
 def test_more_curves_than_colours_go_round():
     assert themes.color_positions(2, [None] * 5) == [1, 2, 1, 2, 1]
+
+
+# ── engine side: the composer draws the theme ───────────────────────────────
+
+def _film_module():
+    pytest.importorskip("numpy")
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("PIL")
+    sys.path.insert(0, str(src.KIT_DIR))
+    try:
+        sys.modules.setdefault("board", board)
+        spec = importlib.util.spec_from_file_location("simfilm_film_themes", src.KIT_DIR / "film.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(str(src.KIT_DIR))
+    return mod
+
+
+def compose(film, panels, sources, theme=None, size=(640, 360), tau_range=(0.0, 3.0), **top):
+    b = board.validate(src.board_for(panels, size=list(size), **top))
+    t = None if theme is None else themes.resolve(themes.load_layers(theme, "."))
+    return film.Composer(b, size, film.load_sources(sources), tau_range, theme=t)
+
+
+def two_runs(tmp_path):
+    a = src.field_film(tmp_path, "a", values=(-15000.0, 0.0, 15000.0))
+    p = src.profile_film(tmp_path, "p")
+    f = src.frames_film(tmp_path, "f")
+    return {"a:r": a, "p:r": p, "f:r": f}
+
+
+def all_kinds(guides=True):
+    curve = {"x": "t", "y": "L", "logx": True, "logy": True,
+             "series": [{"source": "a:r", "y": "L", "label": "second"}]}
+    if guides:
+        curve["guides"] = [{"slope": 0.5, "label": "1/2"}, {"slope": 0.25, "series": 1}]
+    return [
+        {"id": "fld", "kind": "field", "source": "a:r", "rect": [0.0, 0.1, 0.3, 0.4], "label": "field",
+         "field": {"cmap": "viridis", "label": "stress in MPa"}},
+        {"id": "pro", "kind": "profile", "source": "p:r", "rect": [0.3, 0.1, 0.35, 0.4], "label": "profile"},
+        {"id": "frm", "kind": "frames", "source": "f:r", "rect": [0.65, 0.1, 0.35, 0.4], "label": "frames"},
+        {"id": "cur", "kind": "curve", "source": "a:r", "rect": [0.0, 0.5, 0.7, 0.4], "label": "curves",
+         "curve": curve},
+        {"id": "txt", "kind": "text", "rect": [0.7, 0.5, 0.3, 0.4], "label": "text", "text": {"body": "σ in GPa"}},
+    ]
+
+
+def test_no_theme_and_light_give_equal_pixels(tmp_path):
+    film = _film_module()
+    np = pytest.importorskip("numpy")
+    s = two_runs(tmp_path)
+    plain = compose(film, all_kinds(), s)
+    light = compose(film, all_kinds(), s, theme="light")
+    for tau in (0.0, 1.0, 3.0):
+        assert np.array_equal(plain.draw(tau), light.draw(tau))
+
+
+def test_light_draws_black_axes_of_width_08_on_white(tmp_path):
+    film = _film_module()
+    comp = compose(film, all_kinds(), two_runs(tmp_path), theme="light")
+    ax = comp.panels[1].ax
+    assert matplotlib_hex(ax.spines["left"].get_edgecolor()) == "#000000"
+    assert ax.spines["left"].get_linewidth() == pytest.approx(0.8)
+    assert matplotlib_hex(ax.get_facecolor()) == "#ffffff"
+    assert matplotlib_hex(comp.fig.get_facecolor()) == "#ffffff"
+
+
+def matplotlib_hex(color):
+    from matplotlib.colors import to_hex
+    return to_hex(color)
+
+
+def test_dark_draws_no_white_pixel_and_no_black_text(tmp_path):
+    film = _film_module()
+    np = pytest.importorskip("numpy")
+    from matplotlib.text import Text
+    comp = compose(film, all_kinds(), two_runs(tmp_path), theme="dark", size=(960, 540),
+                   captions=[{"from": 0.0, "to": 3.0, "text": "caption"}])
+    for tau in (0.0, 1.0, 3.0):
+        frame = comp.draw(tau)
+        assert not np.any(np.all(frame > 250, axis=2)), tau
+    for t in comp.fig.findobj(Text):
+        if t.get_text() and t.get_visible():
+            assert matplotlib_hex(t.get_color()) != "#000000", t.get_text()
+    assert matplotlib_hex(comp.fig.get_facecolor()) == "#14171c"
+
+
+@pytest.mark.parametrize("name", ["light", "dark", "contrast"])
+def test_guides_of_the_built_in_themes_keep_their_distance(tmp_path, name):
+    film = _film_module()
+    comp = compose(film, all_kinds(), two_runs(tmp_path), theme=name)
+    panel = comp.panels[3]
+    plot = comp.colors["plot"]
+    guides = [ln for ln in panel.ax.lines if hasattr(ln, "guide_label")]
+    assert len(guides) == 2
+    for g, series in zip(guides, (panel.series[0], panel.series[1])):
+        color = matplotlib_hex(g.get_color())
+        assert themes.contrast(color, series["color"]) >= 1.25
+        assert themes.contrast(color, plot) >= 3
+
+
+@pytest.mark.parametrize("scale", [0.75, 1.07, 1.2])
+def test_text_scale_draws_whole_point_sizes(tmp_path, scale):
+    film = _film_module()
+    comp = compose(film, all_kinds(), two_runs(tmp_path), theme={"text_scale": scale},
+                   title="Titel", captions=[{"from": 0.0, "to": 3.0, "text": "Beschriftung"}])
+    comp.draw(1.0)
+    assert comp.sizes == themes.text_sizes(scale)
+    assert all(isinstance(v, int) for v in comp.sizes.values())
+    assert comp.title.get_fontsize() <= comp.sizes["title"] and comp.title.get_fontsize() >= film.TITLE_MIN
+    assert comp.panels[0].label_text.get_fontsize() == comp.sizes["panel"]
+
+
+def colour_bar_overshoot_in(film, tmp_path, theme):
+    """Inches by which the drawing of a width-limited field panel reaches past its box."""
+    a = src.field_film(tmp_path, "w", values=(-15000.0, 0.0, 15000.0), shape=(4, 8))
+    import json as _json
+    meta = _json.loads((a / "meta.json").read_text())
+    meta.update(extent=[0, 8, 0, 4], unit_xy="nm", field_label="stress in MPa", cmap="RdBu_r",
+                vmin=-15000, vmax=15000)
+    (a / "meta.json").write_text(_json.dumps(meta), encoding="utf-8")
+    comp = compose(film, [{"id": "w", "kind": "field", "source": "w:r", "rect": [0.0, 0.1, 0.3, 0.8],
+                           "label": "stress"}], {"w:r": a}, theme=theme, size=(1920, 1080))
+    panel = comp.panels[0]
+    bb = panel.drawing_bbox()
+    box_right = (panel.box[0] + panel.box[2]) * comp.size[0]
+    return (bb.x1 - box_right) / comp.dpi
+
+
+def test_larger_text_does_not_reach_further_out_of_a_width_limited_field(tmp_path):
+    film = _film_module()
+    light = colour_bar_overshoot_in(film, tmp_path / "l", "light")
+    contrast = colour_bar_overshoot_in(film, tmp_path / "c", "contrast")
+    assert contrast <= light + 1e-6

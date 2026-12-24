@@ -58,6 +58,16 @@ LABEL_IN = 0.5
 FIELD_MARGINS_AXES = (0.95, 0.75, 1.55, 0.1)
 FIELD_MARGINS_PLAIN = (0.12, 0.12, 1.55, 0.1)
 FRAMES_MARGINS = (0.08, 0.08, 0.08, 0.08)
+
+
+def field_margins(has_axes: bool, mfac: float = 1.0) -> tuple:
+    """Margins (left, bottom, right, top; inches) of a field panel. A theme with larger tick
+    and axis text (themes.margin_factor) widens the left and bottom margin of a field with axes
+    and the right margin, where the colour bar's tick labels sit."""
+    left, bottom, right, top = FIELD_MARGINS_AXES if has_axes else FIELD_MARGINS_PLAIN
+    if has_axes:
+        left, bottom = left * mfac, bottom * mfac
+    return (left, bottom, right * mfac, top)
 MIN_FRAMES_PER_S = 5.0        # warn below this many different source frames per film second
 MIN_FILL = 0.6                # warn when a panel's drawing fills less of its rect
 SCALE_TOLERANCE = 0.1         # field panels with the same unit: px per unit within 10 %

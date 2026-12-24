@@ -466,7 +466,7 @@ from simfilm import video  # noqa: E402
 
 BoardError = board.BoardError
 DETACH_HELP = f"start in the background; then {CMD} wait RUN && {CMD} collect RUN"
-WORKER_FILES = ("worker.py", "board.py", "film.py", "demo.py")
+WORKER_FILES = ("worker.py", "board.py", "film.py", "themes.py", "demo.py")
 
 
 # ── sources ─────────────────────────────────────────────────────────────────

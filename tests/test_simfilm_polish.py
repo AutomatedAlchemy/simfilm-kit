@@ -612,7 +612,7 @@ def test_title_stays_left_of_the_readout(tmp_path):
     for tau in (-0.301, 4.0):
         comp.draw(tau)
         assert title.x1 < comp.readout.get_window_extent(r).x0
-    assert comp.title.get_fontsize() < film.SIZES["title"]
+    assert comp.title.get_fontsize() < comp.sizes["title"]
     assert comp.title.get_text() == long and comp.title_cut is None
     comp = compose(film, panels, {"p": p}, (0.0, 4.0), size=(1280, 720), title=long * 2)
     assert comp.title_cut and comp.title_cut.endswith("…")

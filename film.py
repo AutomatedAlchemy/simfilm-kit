@@ -25,42 +25,53 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.colors import BoundaryNorm, ListedColormap  # noqa: E402
-from matplotlib.ticker import FixedLocator, Formatter, NullFormatter  # noqa: E402
+from matplotlib.ticker import FixedLocator, Formatter, MaxNLocator, NullFormatter  # noqa: E402
 from matplotlib.transforms import Bbox  # noqa: E402
 
 import board  # noqa: E402
+import themes  # noqa: E402
 
 FIG_H_IN = 10.8
 FONT = "DejaVu Sans"           # has ä ö ü ß σ µ τ and the other glyphs German labels need
-SIZES = {"tick": 15, "axis": 17, "panel": 19, "title": 27, "caption": 22, "footer": 15,
-         "readout": 20, "note": 15, "text": 19}
-SERIES_COLORS = ["#1f6fd1", "#d1495b", "#2a9d5c", "#e08e0b", "#7b4fc4", "#00838f"]
+# The nine text sizes at text_scale 1. A composer draws with comp.sizes, which are these
+# times its theme's text_scale; colours and widths come from the theme as well.
+SIZES = themes.BASE_SIZES
 # series i: solid, dashed, dotted, dash-dot, ...; a later series is drawn on top of an
-# earlier one, so where two curves coincide both colours stay visible
+# earlier one, so where two curves coincide both colours stay visible. The names of
+# themes.STYLE_NAMES stand for these entries, in this order.
 SERIES_STYLES = ["-", (0, (7, 3)), (0, (1.5, 2.2)), (0, (7, 2.5, 1.5, 2.5)), (0, (3, 2)),
                  (0, (10, 2, 2, 2, 2, 2))]
-SERIES_LW = 2.6
-# a slope guide never looks like a series: thinner, a darker shade of its series' colour,
-# and gaps of 8 line widths (9.6 pt), longer than any gap of a series (at most 7.8 pt)
-GUIDE_LW = 1.2
-GUIDE_SHADE = 0.55
+# a slope guide never looks like a series: thinner, a shade of its series' colour (themes.
+# guide_color), and gaps of 8 line widths (9.6 pt), longer than any gap of a series
 GUIDE_DASHES = [(0, (5, 8)), (0, (1.5, 8)), (0, (10, 8, 1.5, 8)), (0, (2.5, 8)), (0, (14, 8))]
 
 
-def guide_color(color: str) -> tuple:
-    """The darker shade of a series colour that its slope guides use."""
-    return tuple(GUIDE_SHADE * v for v in matplotlib.colors.to_rgb(color))
-GHOST = "#b8bec7"
+def guide_color(color: str, plot: str = "#ffffff") -> tuple:
+    """The shade of a series colour that its slope guides use on the plot colour `plot`."""
+    return themes.guide_color(color, plot)
 LEGEND_CANDIDATES = ("upper left", "upper right", "lower right", "lower left", "upper center",
                      "lower center", "center left", "center right")
 
 
-def setup_matplotlib() -> None:
+def setup_matplotlib(theme=None) -> None:
+    """Set every rcParam a theme decides: font sizes, colours and the widths of axes, ticks
+    and grid. Called by each Composer, so a theme never leaks into the next one."""
+    theme = themes.default() if theme is None else theme
+    c = theme["colors"]
+    sizes = themes.text_sizes(theme["text_scale"])
+    lw = themes.line_widths(theme["line_scale"])
     matplotlib.rcParams.update({
-        "font.family": FONT, "font.size": SIZES["axis"], "axes.titlesize": SIZES["panel"],
-        "axes.labelsize": SIZES["axis"], "xtick.labelsize": SIZES["tick"],
-        "ytick.labelsize": SIZES["tick"], "legend.fontsize": SIZES["tick"],
+        "font.family": FONT, "font.size": sizes["axis"], "axes.titlesize": sizes["panel"],
+        "axes.labelsize": sizes["axis"], "xtick.labelsize": sizes["tick"],
+        "ytick.labelsize": sizes["tick"], "legend.fontsize": sizes["tick"],
         "axes.unicode_minus": True, "path.simplify": True,
+        "text.color": c["axes"], "axes.edgecolor": c["axes"], "axes.labelcolor": c["axes"],
+        "axes.facecolor": c["plot"], "figure.facecolor": c["background"],
+        "savefig.facecolor": c["background"], "xtick.color": c["axes"], "ytick.color": c["axes"],
+        "grid.color": c["grid"], "legend.facecolor": c["plot"], "legend.labelcolor": c["axes"],
+        "axes.linewidth": lw["axes"], "xtick.major.width": lw["axes"], "ytick.major.width": lw["axes"],
+        "xtick.minor.width": lw["minor_tick"], "ytick.minor.width": lw["minor_tick"],
+        "grid.linewidth": lw["grid"],
     })
 
 
@@ -277,10 +288,11 @@ class Panel:
         fw, fh = self.comp.fig_in
         if self.spec.get("label"):
             self.label_text = fig.text(x0 + 0.1 / fw, y0 + h - 0.12 / fh, self.spec["label"], ha="left",
-                                       va="top", fontsize=SIZES["panel"], fontweight="bold",
-                                       color="#1d232b", parse_math=False)
+                                       va="top", fontsize=self.comp.sizes["panel"], fontweight="bold",
+                                       color=self.comp.colors["label"], parse_math=False)
         self.end_text = fig.text(x0 + w - 0.1 / fw, y0 + h - 0.14 / fh, "", ha="right", va="top",
-                                 fontsize=SIZES["note"], color="#a33", fontstyle="italic",
+                                 fontsize=self.comp.sizes["note"], color=self.comp.colors["end_note"],
+                                 fontstyle="italic",
                                  parse_math=False)
         if self.label_text is None:
             return
@@ -362,7 +374,8 @@ class Panel:
         complete curves, every profile of the film), never from the part drawn so far;
         "outside" puts it to the right of the axes and narrows the axes so that it stays
         inside the panel."""
-        style = {"frameon": True, "framealpha": 0.85, "edgecolor": "none"}
+        style = {"frameon": True, "framealpha": 0.85, "edgecolor": "none",
+                 "facecolor": self.comp.colors["plot"], "labelcolor": self.comp.colors["axes"]}
         if loc == "outside":
             leg = no_math_legend(self.ax, loc="upper left", bbox_to_anchor=(1.02, 1.0),
                                  borderaxespad=0.0, **style)
@@ -427,7 +440,7 @@ class FieldPanel(Panel):
         extent = meta.get("extent")
         has_axes = isinstance(extent, list) and len(extent) == 4
         self.has_axes = has_axes
-        margins = board.FIELD_MARGINS_AXES if has_axes else board.FIELD_MARGINS_PLAIN
+        margins = board.field_margins(has_axes, self.comp.mfac)
         if has_axes:
             aspect = abs(extent[1] - extent[0]) / max(abs(extent[3] - extent[2]), 1e-300)
         else:
@@ -442,6 +455,7 @@ class FieldPanel(Panel):
         self.cbar_below = below > 1.05 * side
         if self.cbar_below:
             margins = (left, bottom + 1.05, 0.3, top)
+        self.cbar_bottom = bottom
         rect = self.inner(margins)
         self.ax = fig.add_axes(rect)
         cmap = plt.get_cmap(cfg.get("cmap") or meta.get("cmap") or "viridis").copy()
@@ -461,7 +475,7 @@ class FieldPanel(Panel):
             kw["norm"] = BoundaryNorm(bounds, len(lv))
         else:
             kw.update(vmin=self.vmin, vmax=self.vmax)
-        cmap.set_bad("#9aa0a6")
+        cmap.set_bad(self.comp.colors["empty"])
         kw["cmap"] = cmap
         if has_axes:
             kw.update(extent=extent)
@@ -478,13 +492,16 @@ class FieldPanel(Panel):
         if self.cbar_below:
             cax = fig.add_axes([rect[0], rect[1] - (bottom + 0.35) / fh, rect[2], 0.22 / fh])
             cb = fig.colorbar(self.im, cax=cax, orientation="horizontal", **cbkw)
+            if not self.levels and self.comp.sizes["tick"] > 15:
+                cb.locator = MaxNLocator(5)        # larger ticks need more room each
+                cb.update_ticks()
         else:
             cax = fig.add_axes([rect[0] + rect[2] + 0.25 / fw, rect[1], 0.22 / fw, rect[3]])
             cb = fig.colorbar(self.im, cax=cax, **cbkw)
         if self.levels:
             cb.set_ticks(self.levels)
             cb.minorticks_off()
-            cb.dividers.set_color("#555c66")
+            cb.dividers.set_color(self.comp.colors["divider"])
         self.cbar = cb
         label = cfg.get("label") or meta.get("field_label") or ""
         if label:
@@ -521,7 +538,7 @@ class FieldPanel(Panel):
         pos = self.ax.get_position()
         fw, fh = self.comp.fig_in
         if self.cbar_below:
-            bottom = (board.FIELD_MARGINS_AXES if self.has_axes else board.FIELD_MARGINS_PLAIN)[1]
+            bottom = self.cbar_bottom
             self.cax.set_position([pos.x0, pos.y0 - (bottom + 0.35) / fh, pos.width, 0.22 / fh])
         else:
             self.cax.set_position([pos.x1 + 0.2 / fw, pos.y0, 0.22 / fw, pos.height])
@@ -533,7 +550,8 @@ class ProfilePanel(Panel):
         film = self.src.film
         cfg = self.spec.get("profile") or {}
         self.values = film.sync_values(board.sync_column(self.board, self.spec))
-        self.ax = fig.add_axes(self.inner((1.05, 0.8, 0.3, 0.15)))
+        m = self.comp.mfac
+        self.ax = fig.add_axes(self.inner((1.05 * m, 0.8 * m, 0.3, 0.15)))
         x = np.asarray(self.src.x, float)
         prof = self.src.profile
         ref = self.src.reference if cfg.get("reference", True) else None
@@ -548,15 +566,19 @@ class ProfilePanel(Panel):
         self.ax.set_ylim(*ylim)
         self.ax.set_xlabel(cfg.get("xlabel") or film.meta.get("x_label") or "x", parse_math=False)
         self.ax.set_ylabel(cfg.get("ylabel") or film.meta.get("field_label") or "", parse_math=False)
-        self.ax.grid(True, color="#e6e8eb", lw=0.8)
+        lw = self.comp.lw
+        self.ax.grid(True, color=self.comp.colors["grid"], lw=lw["grid"])
         default = ["Rechnung", "Referenz"] if self.comp.lang == "de" else ["simulation", "reference"]
         legend = cfg.get("legend") or default
-        (self.line,) = self.ax.plot(x, prof[0], color=SERIES_COLORS[0], lw=2.4, label=legend[0])
+        color = self.comp.series_color(cfg.get("color", 1))
+        width = float(cfg["width"]) if cfg.get("width") is not None else lw["profile"]
+        (self.line,) = self.ax.plot(x, prof[0], color=color, lw=width, label=legend[0])
         self.ref = ref
         self.ref_line = None
         self.legend = None
         if ref is not None:
-            (self.ref_line,) = self.ax.plot(x, ref[0], color="#111", lw=1.6, ls="--",
+            (self.ref_line,) = self.ax.plot(x, ref[0], color=self.comp.colors["reference"],
+                                            lw=lw["reference"], ls="--",
                                             label=legend[1] if len(legend) > 1 else default[1])
             self._legend(fig, cfg.get("legend_loc") or "best")
         if self.comp.lang == "de":
@@ -596,8 +618,11 @@ class CurvePanel(Panel):
         yscale = float(cfg.get("yscale") or 1.0)
         self.logx, self.logy = bool(cfg.get("logx")), bool(cfg.get("logy"))
         ghost = cfg.get("ghost", True)
-        self.ax = fig.add_axes(self.inner((1.15, 0.8, 0.35, 0.15)))
+        m = self.comp.mfac
+        self.ax = fig.add_axes(self.inner((1.15 * m, 0.8 * m, 0.35, 0.15)))
         self.series = []
+        lw, colors = self.comp.lw, self.comp.colors
+        plan = self.comp.curve_colors(board.curve_series(self.board, self.spec))
         all_x, all_y = [], []
         for i, s in enumerate(board.curve_series(self.board, self.spec)):
             src = self.comp.sources[s["source"]]
@@ -613,14 +638,16 @@ class CurvePanel(Panel):
                 raise board.BoardError(f"panel {self.spec['id']}: series {s['y']} of {s['source']} "
                                        f"has no plottable points")
             cmax = np.maximum.accumulate(c)
-            color = SERIES_COLORS[i % len(SERIES_COLORS)]
-            style = SERIES_STYLES[i % len(SERIES_STYLES)]
+            color = plan[i]
+            style = (SERIES_STYLES[themes.STYLE_NAMES.index(s["style"])] if s.get("style")
+                     else SERIES_STYLES[i % len(SERIES_STYLES)])
+            width = float(s["width"]) if s.get("width") is not None else lw["series"]
             if ghost:
-                self.ax.plot(xv, yv, color=GHOST, lw=2.0, zorder=1)
-            (line,) = self.ax.plot(xv[:1], yv[:1], color=color, lw=SERIES_LW, ls=style, zorder=3 + 0.01 * i,
+                self.ax.plot(xv, yv, color=colors["ghost"], lw=lw["ghost"], zorder=1)
+            (line,) = self.ax.plot(xv[:1], yv[:1], color=color, lw=width, ls=style, zorder=3 + 0.01 * i,
                                    label=s["label"])
-            (dot,) = self.ax.plot(xv[:1], yv[:1], "o", color=color, ms=10, zorder=4 + 0.01 * i,
-                                  markeredgecolor="white", markeredgewidth=1.5)
+            (dot,) = self.ax.plot(xv[:1], yv[:1], "o", color=color, ms=lw["marker"], zorder=4 + 0.01 * i,
+                                  markeredgecolor=colors["plot"], markeredgewidth=lw["marker_edge"])
             self.series.append({"c": cmax, "x": xv, "y": yv, "line": line, "dot": dot,
                                 "src": src, "values": c, "color": color,
                                 "snapshot": self._snapshot_panel(s["source"], cut, cfg)})
@@ -644,7 +671,7 @@ class CurvePanel(Panel):
         sx = board.curve_series(self.board, self.spec)[0]
         self.ax.set_xlabel(cfg.get("xlabel") or column_label(first.film, sx["x"]), parse_math=False)
         self.ax.set_ylabel(cfg.get("ylabel") or column_label(first.film, sx["y"]), parse_math=False)
-        self.ax.grid(True, which="major", color="#e6e8eb", lw=0.8)
+        self.ax.grid(True, which="major", color=colors["grid"], lw=lw["grid"])
         self.hidden_guides = []
         for i, g in enumerate(cfg.get("guides") or []):
             self._guide(g, i)
@@ -694,9 +721,9 @@ class CurvePanel(Panel):
         xg = np.array([lo, hi])
         yg = ay_ * (xg / ax_) ** slope
         label = g.get("label") or f"slope {g['slope']:g}"
-        color = guide_color(s["color"])
-        (line,) = self.ax.plot(xg, yg, color=color, lw=GUIDE_LW, ls=GUIDE_DASHES[i % len(GUIDE_DASHES)],
-                               zorder=2)
+        color = guide_color(s["color"], self.comp.colors["plot"])
+        (line,) = self.ax.plot(xg, yg, color=color, lw=self.comp.lw["guide"],
+                               ls=GUIDE_DASHES[i % len(GUIDE_DASHES)], zorder=2)
         # the label sits at the line's end: above or below it, ending there or starting there.
         # Of the four places the one wins that covers the least of the complete series curves
         # and of the guide itself and stays inside the axes; ties keep the order below.
@@ -706,7 +733,7 @@ class CurvePanel(Panel):
         places = ((6, "bottom", "right"), (-6, "top", "right"), (-6, "top", "left"), (6, "bottom", "left"))
         for k, (dy, va, ha) in enumerate(places):
             text = self.ax.annotate(label, (xg[1], yg[1]), xytext=(4 if ha == "left" else 0, dy),
-                                    textcoords="offset points", ha=ha, va=va, fontsize=SIZES["tick"],
+                                    textcoords="offset points", ha=ha, va=va, fontsize=self.comp.sizes["tick"],
                                     color=color, annotation_clip=False)
             text.set_parse_math(False)
             box = text.get_window_extent(self.comp.renderer).padded(2)
@@ -765,12 +792,13 @@ class TextPanel(Panel):
         x0, y0, w, h = self.box
         fw, fh = self.comp.fig_in
         width_in = w * fw - 0.4
-        chars = max(int(width_in * 72 / (SIZES["text"] * 0.56)), 10)
+        size = self.comp.sizes["text"]
+        chars = max(int(width_in * 72 / (size * 0.56)), 10)
         top = y0 + h - (0.75 if self.spec.get("label") else 0.2) / fh
         paragraphs = (self.spec.get("text") or {}).get("body", "").split("\n")
         body = "\n".join(textwrap.fill(p, chars) if p.strip() else "" for p in paragraphs)
-        fig.text(x0 + 0.2 / fw, top, body, ha="left", va="top", fontsize=SIZES["text"],
-                 color="#1d232b", linespacing=1.4, parse_math=False)
+        fig.text(x0 + 0.2 / fw, top, body, ha="left", va="top", fontsize=size,
+                 color=self.comp.colors["label"], linespacing=1.4, parse_math=False)
 
 
 PANEL_TYPES = {"frames": FramesPanel, "field": FieldPanel, "profile": ProfilePanel,
@@ -790,10 +818,12 @@ def same_rows(panels) -> list:
 class Composer:
     """Builds the figure once; draw(tau, seconds) returns one RGB frame."""
 
-    def __init__(self, board_dict: dict, size, sources: dict, tau_range: tuple):
+    def __init__(self, board_dict: dict, size, sources: dict, tau_range: tuple, theme=None):
+        # `theme` is a resolved theme (themes.resolve); without one the composer draws `light`.
         # matplotlib warns once per missing glyph while it lays out or draws a text; the
         # warnings of the build (which measures every text, captions included) are kept
         # and become the check glyph_missing
+        self.theme = theme
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             self._build(board_dict, size, sources, tau_range)
@@ -803,7 +833,12 @@ class Composer:
                 warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
 
     def _build(self, board_dict: dict, size, sources: dict, tau_range: tuple) -> None:
-        setup_matplotlib()
+        self.theme = themes.default() if self.theme is None else self.theme
+        self.colors = self.theme["colors"]
+        self.sizes = themes.text_sizes(self.theme["text_scale"])
+        self.lw = themes.line_widths(self.theme["line_scale"])
+        self.mfac = themes.margin_factor(self.theme["text_scale"])
+        setup_matplotlib(self.theme)
         self.board = board_dict
         self.size = (int(size[0]), int(size[1]))
         self.sources = sources
@@ -816,7 +851,7 @@ class Composer:
         w, h = self.size
         self.dpi = h / FIG_H_IN
         self.fig_in = (w / self.dpi, FIG_H_IN)
-        self.fig = Figure(figsize=self.fig_in, dpi=self.dpi, facecolor="white")
+        self.fig = Figure(figsize=self.fig_in, dpi=self.dpi, facecolor=self.colors["background"])
         self.canvas = FigureCanvasAgg(self.fig)
         self.renderer = self.canvas.get_renderer()
         self.panels = [PANEL_TYPES[p["kind"]](self, p) for p in board_dict["panels"]]
@@ -841,6 +876,20 @@ class Composer:
     def panel(self, pid: str):
         return self._by_id[pid]
 
+    def series_color(self, value) -> str:
+        """The colour of a curve key `color`: a position 1, 2, ... in the theme's list (past
+        its end it starts again) or a fixed colour."""
+        if isinstance(value, int) and not isinstance(value, bool):
+            sc = self.theme["series_colors"]
+            return sc[(value - 1) % len(sc)]
+        return value
+
+    def curve_colors(self, series: list) -> list:
+        """The colour of each curve of one panel (see themes.color_positions)."""
+        sc = self.theme["series_colors"]
+        got = themes.color_positions(len(sc), [s.get("color") for s in series])
+        return [self.series_color(g) for g in got]
+
     def format_tau(self, tau: float) -> str:
         return board.format_number(board.readout_value(self.readout_plan, tau), self.tau_spec, self.lang)
 
@@ -849,14 +898,15 @@ class Composer:
         fw, fh = self.fig_in
         self.q_label = (self.readout_plan["label"], self.readout_plan["unit"])
         self.readout = fig.text(1 - 0.18 / fw, 1 - 0.2 / fh, "", ha="right", va="top",
-                                fontsize=SIZES["readout"], color="#11161c", family="DejaVu Sans Mono",
+                                fontsize=self.sizes["readout"], color=self.colors["text"], family="DejaVu Sans Mono",
                                 parse_math=False)
         self.title_cut = None
         if self.board.get("title"):
             self._title(fig, fw)
-        self.caption = fig.text(0.5, 0.5 / fh, "", ha="center", va="bottom", fontsize=SIZES["caption"],
-                                color="#11161c", multialignment="center", linespacing=1.15,
-                                bbox={"boxstyle": "round,pad=0.35", "fc": "#fff6d6", "ec": "#e0c068"},
+        self.caption = fig.text(0.5, 0.5 / fh, "", ha="center", va="bottom", fontsize=self.sizes["caption"],
+                                color=self.colors["caption_text"], multialignment="center", linespacing=1.15,
+                                bbox={"boxstyle": "round,pad=0.35", "fc": self.colors["caption_fill"],
+                                      "ec": self.colors["caption_edge"]},
                                 parse_math=False)
         self._fit_captions()
         self.caption.set_visible(False)
@@ -864,7 +914,7 @@ class Composer:
         self.footer_cut = None
         if self.board.get("footer"):
             self.footer = fig.text(0.18 / fw, 0.12 / fh, self.board["footer"], ha="left", va="bottom",
-                                   fontsize=SIZES["footer"], color="#555c66", parse_math=False)
+                                   fontsize=self.sizes["footer"], color=self.colors["muted"], parse_math=False)
             self._fit_footer()
 
     def _text_width(self, text, s: str, size: float) -> float:
@@ -884,14 +934,14 @@ class Composer:
             given = [" ".join(ln.split()) for ln in c["text"].split("\n")]
             full = " ".join(" ".join(given).split())
             fit = None
-            for size in range(SIZES["caption"], CAPTION_MIN - 1, -1):
+            for size in range(self.sizes["caption"], CAPTION_MIN - 1, -1):
                 max_px = self._caption_max_px(fw, size)
                 if len(given) > 1:            # line breaks written in the storyboard are kept
                     if max(self._text_width(cap, ln, size) for ln in given) <= max_px:
                         fit = ("\n".join(given), size)
                         break
                     continue
-                if size == SIZES["caption"] and self._text_width(cap, full, size) <= max_px:
+                if size == self.sizes["caption"] and self._text_width(cap, full, size) <= max_px:
                     fit = (full, size)
                     break
                 lines = self._two_lines(cap, full, size)
@@ -912,7 +962,7 @@ class Composer:
                 self.caption_cuts[i] = fit[0]
             self.caption_fit.append(fit)
         cap.set_text("")
-        cap.set_fontsize(SIZES["caption"])
+        cap.set_fontsize(self.sizes["caption"])
 
     def _caption_max_px(self, fw: float, size: float) -> float:
         """Width a caption line may take: the frame less 0.18 in on each side and the
@@ -924,14 +974,14 @@ class Composer:
         space measured once at the caption size, scaled linearly with the font size."""
         key = (tuple(words), self.dpi)
         if getattr(self, "_pw_key", None) != key:
-            ref = SIZES["caption"]
+            ref = self.sizes["caption"]
             space = self._text_width(text, "x x", ref) - self._text_width(text, "xx", ref)
             ws = [self._text_width(text, w, ref) for w in words]
             pre = [0.0]
             for i, w in enumerate(ws):
                 pre.append(pre[-1] + w + (space if i else 0.0))
             self._pw_key, self._pw, self._pw_space = key, pre, space
-        f = size / SIZES["caption"]
+        f = size / self.sizes["caption"]
         return [p * f for p in self._pw], self._pw_space * f
 
     def _two_lines(self, text, full: str, size: float):
@@ -971,7 +1021,7 @@ class Composer:
         fw = self.fig_in[0]
         full = self.board["footer"]
         max_px = fw * self.dpi - 2 * 0.18 * self.dpi
-        size = SIZES["footer"]
+        size = self.sizes["footer"]
         while size > FOOTER_MIN and self._text_width(self.footer, full, size) > max_px:
             size -= 1
         self._text_width(self.footer, full, size)
@@ -988,8 +1038,9 @@ class Composer:
         max_px = fw * self.dpi - read_px - 0.18 * 2 * self.dpi - 0.4 * self.dpi
         full = self.board["title"]
         title = fig.text(0.18 / fw, 1 - 0.16 / self.fig_in[1], full, ha="left", va="top",
-                         fontsize=SIZES["title"], fontweight="bold", color="#11161c", parse_math=False)
-        size = SIZES["title"]
+                         fontsize=self.sizes["title"], fontweight="bold", color=self.colors["text"],
+                         parse_math=False)
+        size = self.sizes["title"]
         while size > TITLE_MIN and title.get_window_extent(self.renderer).width > max_px:
             size -= 1
             title.set_fontsize(size)
@@ -1006,7 +1057,7 @@ class Composer:
         for panel in self.panels:
             panel.update(tau)
         self.readout.set_text(self.readout_text(tau))
-        text, size = "", SIZES["caption"]
+        text, size = "", self.sizes["caption"]
         for cap, (fitted, fsize) in zip(self.board.get("captions") or [], self.caption_fit):
             if cap["from"] <= tau < cap["to"] or (tau == cap["to"] == self.tau_to):
                 text, size = fitted, fsize
@@ -1018,7 +1069,8 @@ class Composer:
         rgb = buf[..., :3]
         w, h = self.size
         if rgb.shape[0] != h or rgb.shape[1] != w:
-            out = np.full((h, w, 3), 255, np.uint8)
+            out = np.full((h, w, 3), [int(v * 255 + 0.5) for v in themes.rgb(self.colors["background"])],
+                          np.uint8)
             hh, ww = min(h, rgb.shape[0]), min(w, rgb.shape[1])
             out[:hh, :ww] = rgb[:hh, :ww]
             rgb = out
