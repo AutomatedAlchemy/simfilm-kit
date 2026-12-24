@@ -1,0 +1,105 @@
+{
+ "version": 1,
+ "lang": "en",
+ "size": [
+  1440,
+  810
+ ],
+ "fps": 30,
+ "duration_s": 10,
+ "title": "One impact on two rubber layers",
+ "sync": {
+  "quantity": "t",
+  "from": null,
+  "to": null,
+  "segments": []
+ },
+ "panels": [
+  {
+   "id": "a",
+   "kind": "field",
+   "source": "fem-kit:ball-h1-1",
+   "rect": [
+    0.1,
+    0.085,
+    0.79,
+    0.205
+   ],
+   "sync_column": "t",
+   "label": "fem-kit   von Mises stress in a 1 mm rubber layer",
+   "field": {
+    "cmap": "viridis",
+    "vmin": 0,
+    "vmax": 0.6,
+    "interpolate": true,
+    "label": "MPa"
+   }
+  },
+  {
+   "id": "b",
+   "kind": "field",
+   "source": "fem-kit:ball-h3-1",
+   "rect": [
+    0.1,
+    0.3,
+    0.79,
+    0.33
+   ],
+   "sync_column": "t",
+   "label": "fem-kit   von Mises stress in a 3 mm rubber layer",
+   "field": {
+    "cmap": "viridis",
+    "vmin": 0,
+    "vmax": 0.6,
+    "interpolate": true,
+    "label": "MPa"
+   }
+  },
+  {
+   "id": "curve",
+   "kind": "curve",
+   "source": "fem-kit:ball-h1-1",
+   "rect": [
+    0.03,
+    0.64,
+    0.94,
+    0.27
+   ],
+   "sync_column": "t",
+   "label": "Contact force",
+   "curve": {
+    "x": "t",
+    "y": "force_N",
+    "xscale": 1000,
+    "logx": false,
+    "logy": false,
+    "ghost": true,
+    "xlabel": "time in ms",
+    "ylabel": "force in N",
+    "label": "1 mm",
+    "guides": [],
+    "series": [
+     {
+      "source": "fem-kit:ball-h3-1",
+      "y": "force_N",
+      "label": "3 mm"
+     }
+    ],
+    "legend_loc": "upper right"
+   }
+  }
+ ],
+ "captions": [
+  {
+   "from": 0,
+   "to": 0.0004,
+   "text": "Both balls arrive at 1 m/s"
+  },
+  {
+   "from": 0.0004,
+   "to": 0.0032,
+   "text": "The thin layer pushes back harder and for a shorter time"
+  }
+ ],
+ "footer": "fem-kit model results: golf ball 46 g, rubber 0.7 MPa. Grey: ball and air above the rubber. Colour scale ends at 0.6 MPa."
+}
