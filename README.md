@@ -108,7 +108,7 @@ has the real time n / `--capture-fps`. The frame rate stored in the file is not 
 a 240 fps clip often plays at 30 fps. Options for the time range, crop, time zero (for
 example the impact) and tracked curves are in `import-video --help`. `--curves` subtracts t0
 from the t of the curves file. If that t is already on the film's clock, add
-`--curves-on-film-clock` and t is copied unchanged. It needs ffmpeg 5.1 or
+`--film-clock-curves` and t is copied unchanged. It needs ffmpeg 5.1 or
 newer and ffprobe, but no engine python.
 
 ## Limits

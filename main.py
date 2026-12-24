@@ -257,7 +257,7 @@ like a kit run. `import-video` needs ffmpeg 5.1 or newer and ffprobe, no engine 
 - `--curves CSV`: a first column `t` (seconds from the first frame of the video, real
   time, not decreasing) and any other columns (unit in the name: `x_mm`, `v_m_s`). It is
   copied to `film/curves.csv` with t0 subtracted from t; other cells stay as they are.
-  `--curves-on-film-clock` says the t of the file is already on the film's clock (t = 0 at
+  `--film-clock-curves` says the t of the file is already on the film's clock (t = 0 at
   t0, as in `frames.csv`): then t is copied unchanged. It needs `--curves`.
 - result.json `video`: source file name (no folder), capture and container fps, frames in
   the file, first and last frame, every, crop, t0, size. Checks: `frames`, `files_ok`,
@@ -949,8 +949,8 @@ def _import_video(args) -> int:
         raise video.VideoError(f"--every {args.every}: must be 1 or more")
     if args.t0 is not None and not math.isfinite(args.t0):
         raise video.VideoError(f"--t0 {args.t0}: must be a finite number of seconds")
-    if args.curves_on_film_clock and not args.curves:
-        raise video.VideoError("--curves-on-film-clock: needs --curves")
+    if args.film_clock_curves and not args.curves:
+        raise video.VideoError("--film-clock-curves: needs --curves")
     crop = video.parse_crop(args.crop) if args.crop else None
     curves = video.read_curves(Path(args.curves).expanduser()) if args.curves else None
     out = Path(args.output).expanduser().resolve()
@@ -1007,7 +1007,7 @@ def _import_video(args) -> int:
         files = [f"frame_{i:05d}.png" for i in range(len(p["kept"]))]
         if written != len(files) or not all((build / name).is_file() for name in files):
             raise simrun.SimrunError(f"ffmpeg wrote {written} frames of {src.name}; {len(files)} were expected")
-        video.write_film(build, out.name, src.name, fps, p, files, curves, args.curves_on_film_clock)
+        video.write_film(build, out.name, src.name, fps, p, files, curves, args.film_clock_curves)
         os.replace(build, out / "film")
         host = simrun.host_settings(KIT, None)
         job = {"kit": KIT.name, "kit_version": KIT.version, "simrun": simrun.SIMRUN_VERSION,
@@ -1290,9 +1290,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--curves", metavar="CSV",
                    help="copy a csv with a first column t (seconds from the first frame of IN, real "
                         "time, not decreasing) into film/curves.csv; t0 is subtracted from t (unless "
-                        "--curves-on-film-clock), the other "
+                        "--film-clock-curves), the other "
                         "columns are copied as they are (put the unit in each name: x_mm, v_m_s)")
-    p.add_argument("--curves-on-film-clock", action="store_true",
+    p.add_argument("--film-clock-curves", action="store_true",
                    help="the t of --curves is already on the film's clock (t = 0 where --t0 or "
                         "--t0-frame puts it): copy t unchanged instead of subtracting t0")
     p.add_argument("-o", "--output", required=True, metavar="RUN_DIR",
