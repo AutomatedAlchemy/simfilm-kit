@@ -93,6 +93,15 @@ simfilm-kit import-video drop.mp4 --capture-fps 240 -o ~/simfilm/runs/drop-1   #
 simfilm-kit --print-skill                               # the full command list
 ```
 
+`-o` must end in the format the command writes: `.mp4` for `render`, `.png` for `preview`,
+`.json` for `new` (any case). Anything else exits with code 2 before the command starts. A
+folder that already exists is also accepted. `render` writes MP4 only. For a GIF, convert
+the MP4 afterwards:
+
+```bash
+ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" film.gif
+```
+
 `import-video` splits a measured video (for example a phone slow-motion clip) into a `film/`
 folder of kind `frames` inside a run folder, so it can stand next to simulation runs. Frame n
 has the real time n / `--capture-fps`. The frame rate stored in the file is not used, because

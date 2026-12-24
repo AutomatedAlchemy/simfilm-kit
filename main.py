@@ -84,7 +84,10 @@ parents with the sha256 of their frames.csv; a render refuses a source that chan
 
 `render` takes `--draft`, `-o OUT.mp4`, `--np N` (parallel workers, default up to 4),
 `--name`, `--detach` (then `{CMD} wait RUN && {CMD} collect RUN`) and `--json`. The MP4 is
-always `film.mp4` in the render's run folder; `-o` writes a copy of it there as well. A
+always `film.mp4` in the render's run folder; `-o` writes a copy of it there as well. `-o`
+must end in `.mp4` (any case), else render exits 2 before it starts. For a GIF make the MP4
+first and convert it: `ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" film.gif`.
+`preview -o` must end in `.png` and `new -o` in `.json`, with the same exit code. A
 cancelled render continues from its finished 5-second chunks: `{CMD} resume RUN`.
 
 `preview` draws its tiles from the storyboard and the sources with the same code that
@@ -415,6 +418,31 @@ def check_target(value, kind: str):
     if not os.access(probe, os.W_OK | os.X_OK):
         raise BoardError(f"-o {value}: {probe} cannot be written")
     return str(dest)
+
+
+GIF_COMMAND = ('ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];'
+               '[a]palettegen[p];[b][p]paletteuse" film.gif')
+# command -> (required ending, what the command writes, hint for another format)
+OUTPUT_ENDINGS = {
+    "render": (".mp4", "an MP4", f"For a GIF, render to film.mp4 and run: {GIF_COMMAND}"),
+    "preview": (".png", "a PNG", "For another image format, convert the PNG, for example: "
+                                 "ffmpeg -i sheet.png sheet.jpg"),
+    "new": (".json", "a JSON storyboard", ""),
+}
+
+
+def output_ending_problem(command, value):
+    """Message when -o names a file whose ending does not match what the command writes.
+
+    An existing folder is not checked: it receives <run>.<ext> with the right ending."""
+    rule = OUTPUT_ENDINGS.get(command)
+    if not rule or not value:
+        return None
+    ending, what, hint = rule
+    path = Path(value).expanduser()
+    if path.is_dir() or path.suffix.lower() == ending:
+        return None
+    return f"-o {value}: {command} writes {what}, so the name must end in {ending}. {hint}".rstrip()
 
 
 KIT = simrun.Kit(
@@ -1172,7 +1200,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("new", help="write a storyboard with one panel per source")
     p.add_argument("sources", nargs="+", metavar="SRC", help="KIT:RUN[/SUB], a run folder or a film folder")
-    p.add_argument("-o", "--output", required=True, help="storyboard JSON to write")
+    p.add_argument("-o", "--output", required=True, help="storyboard JSON to write; the name must end in .json")
     p.add_argument("--sync", help="sync quantity: t or a frames.csv column (default: the first "
                                   "source's sync_default)")
     p.add_argument("--title", help="film title")
@@ -1189,7 +1217,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("render", help="render a storyboard as an MP4")
     p.add_argument("storyboard")
     p.add_argument("--draft", action="store_true", help="854 x 480 at 15 fps instead of the storyboard size")
-    p.add_argument("-o", "--output", help="also copy the MP4 here")
+    p.add_argument("-o", "--output", help="also copy the MP4 here; the name must end in .mp4 (or be an existing folder)")
     p.add_argument("--json", action="store_true")
     simrun.add_run_options(p, KIT)
     for action in p._actions:
@@ -1201,7 +1229,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("preview", help="contact sheet of equally spaced moments")
     p.add_argument("storyboard")
-    p.add_argument("-o", "--output", required=True, help="PNG to write")
+    p.add_argument("-o", "--output", required=True, help="PNG to write; the name must end in .png (or be an existing folder)")
     p.add_argument("--n", type=int, default=12, help="number of moments (default 12)")
     p.add_argument("--tile-width", type=int, default=800, help="width of one tile in pixels (default 800)")
     p.add_argument("--name", help="run folder name")
@@ -1312,6 +1340,10 @@ def main(argv=None) -> int:
     if not args.command:
         parser.print_help()
         return 0
+    problem = output_ending_problem(args.command, getattr(args, "output", None))
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
     try:
         return simrun.dispatch(args)
     except BoardError as exc:

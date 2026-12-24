@@ -159,6 +159,43 @@ def test_output_target_is_checked_before_a_run(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "runs").exists()
 
 
+@pytest.mark.parametrize("command, bad, good", [
+    ("render", ["film.gif", "film", "film.mp4.txt", "film.webm"], ["film.mp4", "FILM.MP4", "Film.Mp4"]),
+    ("preview", ["sheet.jpg", "sheet", "sheet.png.bak"], ["sheet.png", "SHEET.PNG"]),
+    ("new", ["board.txt", "board", "board.yaml"], ["board.json", "BOARD.JSON"]),
+])
+def test_output_ending_must_match_the_content(command, bad, good, tmp_path, capsys):
+    for name in bad:
+        assert main.main([command, str(tmp_path / "b.json"), "-o", str(tmp_path / name)]) == 2
+        err = capsys.readouterr().err
+        assert f"-o {tmp_path / name}" in err and "must end in" in err
+        assert not (tmp_path / name).exists() and not (tmp_path / "runs").exists()
+    for name in good:
+        assert main.output_ending_problem(command, str(tmp_path / name)) is None
+    assert main.output_ending_problem(command, str(tmp_path)) is None   # an existing folder
+    assert main.output_ending_problem(command, None) is None
+    assert main.output_ending_problem("export-manim", "folder.gif") is None
+
+
+def test_render_gif_message_gives_a_working_command(tmp_path, capsys):
+    assert main.main(["render", str(tmp_path / "b.json"), "-o", str(tmp_path / "film.gif")]) == 2
+    err = capsys.readouterr().err
+    assert "render writes an MP4" in err and main.GIF_COMMAND in err
+    ffmpeg = main.find_tool("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("ffmpeg not installed")
+    mp4 = tmp_path / "film.mp4"
+    made = subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                           "testsrc=size=64x48:rate=15:duration=0.5", "-pix_fmt", "yuv420p", str(mp4)])
+    if made.returncode:
+        pytest.skip("ffmpeg cannot encode MPEG-4 here")
+    command = shlex.split(main.GIF_COMMAND)
+    command[0] = ffmpeg
+    done = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "film.gif").read_bytes()[:6] == b"GIF89a"
+
+
 def test_copy_error_is_recorded_not_raised(tmp_path, capsys):
     run = tmp_path / "preview-1"
     run.mkdir()
