@@ -24,8 +24,9 @@ simfilm-kit preview board.json -o sheet.png --n 6
 simfilm-kit render board.json -o demo.mp4
 ```
 
-`new` writes one panel per source and one curve panel per curve column, so `board.json` is
-a first draft. Edit it for labels, the sync range, captions and footer text. `preview` draws
+`new` writes one panel per source and draws one curve column of each source. Sources with the
+same column share a curve panel. `board.json` is a first draft: edit it for more curves, labels,
+the sync range, captions and footer text. `preview` draws
 a contact sheet of equally spaced moments without rendering a video. `render` writes
 `demo.mp4` (1920 x 1080, 30 fps; `--draft` gives 854 x 480 at 15 fps). The storyboard of the
 GIF above is [docs/readme_demo_board.json](docs/readme_demo_board.json).
