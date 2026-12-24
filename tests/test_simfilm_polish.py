@@ -579,8 +579,8 @@ def test_s13_new_makes_a_curve_panel_per_source_with_curves(tmp_path):
     b = board.new_board([("pf", pf), ("pf2", pf2)])
     curves = [p for p in b["panels"] if p["kind"] == "curve"]
     assert len(curves) == 1 and curves[0]["curve"]["series"] == [
-        {"source": "pf2", "y": "L_film", "label": "pf2"}]
-    assert curves[0]["curve"]["label"] == "pf" and curves[0]["label"] == "L_film"
+        {"source": "pf2", "y": "L_film", "label": "pf2", "color": 2}]      # one colour per source
+    assert curves[0]["curve"]["color"] == 1 and curves[0]["curve"]["label"] == "pf" and curves[0]["label"] == "L_film"
 
 
 # ── S14, S15 skill and help texts ───────────────────────────────────────────

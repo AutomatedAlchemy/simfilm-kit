@@ -2,6 +2,7 @@
 Kit side, standard library only, except the colour distance test (numpy, skipped without it)."""
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ src = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = src
 _spec.loader.exec_module(src)
 board = src.load_board()
+main = src.load_main()
 from simfilm import themes  # noqa: E402
 BoardError = board.BoardError
 
@@ -517,3 +519,343 @@ def test_larger_text_does_not_reach_further_out_of_a_width_limited_field(tmp_pat
     light = colour_bar_overshoot_in(film, tmp_path / "l", "light")
     contrast = colour_bar_overshoot_in(film, tmp_path / "c", "contrast")
     assert contrast <= light + 1e-6
+
+
+# ── 5. the `themes` command and the storyboard key ──────────────────────────
+
+def test_themes_command_lists_and_shows(folder, capsys):
+    write(folder / "mine.json", {"description": "invented", "series_colors": ["#112233"]})
+    assert main.main(["themes"]) == 0
+    out = capsys.readouterr().out
+    assert all(name in out for name in ("light", "dark", "contrast", "mine", "invented"))
+    assert main.main(["themes", "dark"]) == 0
+    out = capsys.readouterr().out
+    assert "   1  #56b4e9" in out and "background" in out and "#14171c" in out
+    assert main.main(["themes", "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [r["name"] for r in rows][:3] == ["light", "dark", "contrast"] and rows[-1]["name"] == "mine"
+
+
+def test_themes_json_loads_again_from_another_folder(tmp_path, capsys):
+    lab = lab_theme(tmp_path)
+    assert main.main(["themes", f"dark,{lab}", "--json"]) == 0
+    shape = json.loads(capsys.readouterr().out)
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+    saved = write(elsewhere / "copy.json", shape)
+    assert themes.load_file(saved) == resolved(["dark", str(lab)], tmp_path)
+
+
+def test_themes_without_an_engine_or_a_run_folder(folder, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "no-runs"))
+    monkeypatch.setenv("SIMFILM_PYTHON", str(tmp_path / "no-python"))
+    assert main.main(["themes", "contrast"]) == 0 and not (tmp_path / "no-runs").exists()
+
+
+TEXT_PANEL = [{"id": "t", "kind": "text", "rect": [0, 0, 1, 1], "text": {"body": "x"}}]
+
+
+def test_storyboard_theme_key_is_checked_in_shape():
+    ok = board.validate(src.board_for(TEXT_PANEL, theme=["dark", {"text_scale": 1.1}]))
+    assert ok["theme"] == ["dark", {"text_scale": 1.1}]
+    for bad, text in ((None, "null is not allowed"), ([], "the list is empty"),
+                      ([["dark"]], "a list inside a list"), ({"colors": {"x": "#fff"}}, "colors.x")):
+        with pytest.raises(BoardError, match=text):
+            board.validate(src.board_for(TEXT_PANEL, theme=bad))
+
+
+def test_curve_keys_are_checked():
+    def curve(**extra):
+        return [{"id": "c", "kind": "curve", "source": "s:r", "rect": [0, 0, 1, 1],
+                 "curve": {"y": "L", **extra}}]
+    board.validate(src.board_for(curve(color=2, width=3.5, style="dashed")))
+    board.validate(src.board_for(curve(color="#ABC", width=None, style=None)))
+    with pytest.raises(BoardError, match=r"panels\[0\].curve.color: needs a position"):
+        board.validate(src.board_for(curve(color=0)))
+    with pytest.raises(BoardError, match=r"curve.width: needs a number from 1 to 8"):
+        board.validate(src.board_for(curve(width=9)))
+    with pytest.raises(BoardError, match=r"curve.style: must be one of solid, dashed"):
+        board.validate(src.board_for(curve(style="wavy")))
+    series = curve(series=[{"source": "t:r", "y": "L", "color": 0}])
+    with pytest.raises(BoardError, match=r"series\[0\].color: needs a position \(1, 2, \.\.\.\) or a colour, got 0"):
+        board.validate(src.board_for(series))
+    prof = [{"id": "p", "kind": "profile", "source": "s:r", "rect": [0, 0, 1, 1],
+             "profile": {"color": "navy", "width": 2, "style": "dotted"}}]
+    board.validate(src.board_for(prof))
+    prof[0]["profile"]["style"] = "x"
+    with pytest.raises(BoardError, match=r"profile.style"):
+        board.validate(src.board_for(prof))
+
+
+def test_curve_series_passes_the_keys_on_with_a_hex_colour():
+    b = board.validate(src.board_for([
+        {"id": "c", "kind": "curve", "source": "s:r", "rect": [0, 0, 1, 1],
+         "curve": {"y": "L", "color": "Navy", "width": 4,
+                   "series": [{"source": "t:r", "y": "L", "color": 2, "style": "dotted"}]}}]))
+    first, second = board.curve_series(b, b["panels"][0])
+    assert (first["color"], first["width"], "style" in first) == ("#000080", 4, False)
+    assert (second["color"], second["style"], "width" in second) == (2, "dotted", False)
+
+
+# ── 6. `new`: one colour number per source ──────────────────────────────────
+
+def _three_films(tmp_path):
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    field = src.field_film(tmp_path, "a")                  # curves.csv with L
+    prof = src.profile_film(tmp_path, "b")
+    src._csv(prof / "curves.csv", ["t", "L"], [[t, 1 + t] for t in range(9)])
+    frames = src.frames_film(tmp_path, "c")                # curves.csv with sigma_xx_GPa
+    return [("a", board.Film(field)), ("b", board.Film(prof)), ("c", board.Film(frames))]
+
+
+def test_new_numbers_the_sources_the_same_in_every_panel(tmp_path):
+    films = _three_films(tmp_path)
+    b = board.new_board(films, sync="t", mixed_units=True, theme="dark")
+    by_id = {p["id"]: p for p in b["panels"]}
+    assert b["theme"] == "dark"
+    assert by_id["b"]["profile"]["color"] == 2                       # the profile panel of source b
+    curve_l = next(p["curve"] for p in b["panels"] if p["kind"] == "curve" and p["curve"]["y"] == "L")
+    assert curve_l["color"] == 1 and curve_l["series"][0]["color"] == 2   # a, then b in the same panel
+    curve_s = next(p["curve"] for p in b["panels"] if p["kind"] == "curve" and p["curve"]["y"] != "L")
+    assert curve_s["color"] == 3                                      # c keeps its number
+
+
+def test_new_with_one_source_writes_no_colour_and_no_theme_key_without_a_theme(tmp_path):
+    pytest.importorskip("numpy")
+    one = board.new_board([("a", board.Film(src.field_film(tmp_path, "a")))])
+    assert "theme" not in one
+    assert all("color" not in p.get("curve", {}) and "color" not in p.get("profile", {})
+               for p in one["panels"])
+
+
+def test_new_command_writes_dark_light_or_the_file_asked_for(tmp_path, capsys):
+    pytest.importorskip("numpy")
+    run = src.field_film(tmp_path, "a")
+    out = tmp_path / "sb" / "b.json"
+    assert main.main(["new", str(run), "-o", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert json.loads(out.read_text())["theme"] == "dark"
+    assert "theme: dark (for a white background: --theme light)" in text
+    assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", "light"]) == 0
+    assert json.loads(out.read_text())["theme"] == "light"
+    assert "theme: light\n" in capsys.readouterr().out
+    lab = write(tmp_path / "plain.json", {"series_colors": ["#112233", "#445566"]})
+    assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", str(lab)]) == 0
+    text = capsys.readouterr().out
+    assert json.loads(out.read_text())["theme"] == os.path.relpath(lab, out.parent)     # the file, as asked
+    assert f"(light background; for a dark one: --theme dark,{lab})" in text
+    paper = lab_theme(tmp_path)                                  # sets a background of its own
+    assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", str(paper)]) == 0
+    assert "light background" not in capsys.readouterr().out
+    assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", "nonesuch"]) == 1
+
+
+def test_larger_text_makes_new_leave_more_room_around_a_field(tmp_path):
+    pytest.importorskip("numpy")
+    film = board.Film(src.field_film(tmp_path, "a"))
+    small = board.image_aspect(film)
+    big = board.image_aspect(film, themes.margin_factor(1.2))
+    assert big[1] > small[1]                      # the colour bar side grows with the text
+
+
+# ── curve colour, width and style in the drawing ────────────────────────────
+
+def curve_panel(film, tmp_path, theme, series_keys, **own):
+    """A curve panel with one curve per entry of series_keys (the first is the panel's own
+    curve), drawn in the theme; returns the line colours, widths and styles in order."""
+    a = src.field_film(tmp_path, "a")
+    sources = {"a:r": a}
+    first, rest = series_keys[0], series_keys[1:]
+    curve = {"y": "L", **first, **own,
+             "series": [{"source": "a:r", "y": "L", **k} for k in rest] or None}
+    if curve["series"] is None:
+        del curve["series"]
+    comp = compose(film, [{"id": "c", "kind": "curve", "source": "a:r", "rect": [0, 0, 1, 1],
+                           "curve": curve}], sources, theme=theme)
+    comp.draw(1.0)
+    lines = [s["line"] for s in comp.panels[0].series]
+    return comp, [(matplotlib_hex(ln.get_color()), ln.get_linewidth(), ln._unscaled_dash_pattern) for ln in lines]
+
+
+def test_curve_colour_by_position_follows_the_theme_a_fixed_colour_does_not(tmp_path):
+    film = _film_module()
+    for name in ("light", "dark"):
+        comp, got = curve_panel(film, tmp_path / name, name, [{"color": 3}, {"color": "#102030"}])
+        assert got[0][0] == themes.BUILTIN[name]["series_colors"][2]
+        assert got[1][0] == "#102030"
+
+
+def test_two_curves_may_take_the_same_position(tmp_path):
+    film = _film_module()
+    _, got = curve_panel(film, tmp_path, "light", [{"color": 2}, {"color": 2}])
+    assert got[0][0] == got[1][0] == themes.BUILTIN["light"]["series_colors"][1]
+
+
+def test_curve_width_and_style_of_a_single_curve(tmp_path):
+    film = _film_module()
+    comp, got = curve_panel(film, tmp_path, {"line_scale": 1.5}, [{"width": 5, "style": "dotted"}])
+    assert got[0][1] == pytest.approx(5)                 # a set width is not scaled
+    assert got[0][2] == (0, (1.5, 2.2))                  # the pattern of "dotted"
+    _, plain = curve_panel(film, tmp_path / "p", {"line_scale": 1.5}, [{}])
+    assert plain[0][1] == pytest.approx(2.6 * 1.5)       # the theme's width is
+
+
+def test_curves_without_a_colour_take_free_positions(tmp_path):
+    film = _film_module()
+    colours = themes.BUILTIN["light"]["series_colors"]
+    _, got = curve_panel(film, tmp_path, "light", [{"color": 2}, {}, {}])
+    assert [g[0] for g in got] == [colours[1], colours[2], colours[3]]          # 2, -, - gives 2, 3, 4
+    _, got = curve_panel(film, tmp_path / "b", "light", [{"color": 1}, {"color": 2}, {}, {}])
+    assert [g[0] for g in got][:2] == colours[:2] and got[2][0] != got[3][0]
+    _, got = curve_panel(film, tmp_path / "c", "light", [{}, {}, {}])
+    assert [g[0] for g in got] == colours[:3]                                     # by place
+    _, got = curve_panel(film, tmp_path / "d", "light", [{"color": "#102030"}, {}, {}])
+    assert [g[0] for g in got][1:] == colours[1:3]                                # a fixed colour takes no position
+    _, got = curve_panel(film, tmp_path / "e", "light", [{"color": 8}])
+    assert got[0][0] == colours[1]                                                # past the list: starts again
+
+
+# ── 16 to 18. the theme in a run folder ─────────────────────────────────────
+
+ENGINE_OK = bool(main.engine_python()) and Path(main.engine_python()).is_file()
+needs_engine = pytest.mark.skipif(not ENGINE_OK, reason="engine python film-python not found")
+
+
+@pytest.fixture
+def runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("SIMFILM_MIN_FREE_GB", "0")
+    return tmp_path / "runs"
+
+
+def three_panel_board(tmp_path, **top):
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    p = src.profile_film(tmp_path, k=5)
+    f = src.field_film(tmp_path, times=(0.0, 4.0, 8.0))
+    r = src.frames_film(tmp_path, k=5, unit_t="s")
+    b = src.board_for([
+        {"id": "p", "kind": "profile", "source": str(p), "rect": [0.0, 0.1, 0.33, 0.5]},
+        {"id": "f", "kind": "field", "source": str(f), "rect": [0.33, 0.1, 0.33, 0.5]},
+        {"id": "r", "kind": "frames", "source": str(r), "rect": [0.66, 0.1, 0.34, 0.5]},
+        {"id": "c", "kind": "curve", "source": str(r), "rect": [0.0, 0.6, 1.0, 0.3],
+         "curve": {"y": "sigma_xx_GPa"}}], **top)
+    b["sync"].update({"from": 0.0, "to": 8.0})
+    path = tmp_path / "board.json"
+    path.write_text(json.dumps(b), encoding="utf-8")
+    return path
+
+
+def last_run(runs):
+    return sorted(runs.iterdir())[-1]
+
+
+def sha(path):
+    return themes.sha256_file(path)
+
+
+@needs_engine
+def test_params_theme_is_a_list_with_one_theme_and_with_three(tmp_path, runs):
+    path = three_panel_board(tmp_path)
+    assert main.main(["preview", str(path), "-o", str(tmp_path / "s.png"), "--n", "1",
+                      "--tile-width", "160"]) == 0
+    run = last_run(runs)
+    (one,) = json.loads((run / "job.json").read_text())["params"]["theme"]
+    assert one["name"] == "light" and one["file"] == "inputs/theme.json"
+    assert one["sha256"] == sha(run / "inputs" / "theme.json")
+    assert not any((run / "tmp").iterdir())
+    assert main.main(["preview", str(path), "-o", str(tmp_path / "s3.png"), "--tile-width", "160",
+                      "--theme", "dark", "--theme", "light,contrast", "--theme", "contrast"]) == 0
+    run = last_run(runs)
+    entries = json.loads((run / "job.json").read_text())["params"]["theme"]
+    assert [e["name"] for e in entries] == ["dark", "light,contrast", "contrast"]
+    assert [e["file"] for e in entries] == [f"inputs/theme_{k}.json" for k in (1, 2, 3)]
+    assert all(e["sha256"] == sha(run / e["file"]) for e in entries)
+    assert [layer["name"] for layer in entries[1]["layers"]] == ["light", "contrast"]
+
+
+@needs_engine
+def test_a_changed_theme_file_is_refused_on_resume(tmp_path, runs):
+    path = three_panel_board(tmp_path)
+    b, sources, rng = main.load_storyboard(path)
+    for rec in sources.values():
+        rec.pop("film")
+    params = {"_storyboard_src": str(path), "n": 1, "tile_width": 160, "tau": rng, "copy_to": None,
+              "sources": main._source_params(sources), "_sources": sources,
+              "_themes": main.resolve_themes(b, path, ["dark"])}
+    run = main.simrun.prepare(main.KIT, "preview", params)
+    staged = run / "inputs" / "theme.json"
+    staged.write_text(staged.read_text().replace("#14171c", "#14171d"), encoding="utf-8")
+    assert main.simrun.execute(run) != 0
+    assert "the theme changed since this render was prepared; start a new render" in (run / "run.out").read_text()
+
+
+def test_a_failing_stage_input_leaves_no_temporary_file(tmp_path, monkeypatch):
+    run = tmp_path / "run"
+    (run / "tmp").mkdir(parents=True)
+    entry = {"name": "dark", "layers": [], "theme": themes.resolve(themes.load_layers("dark", "."))}
+
+    def refuse(run_dir, src_path, role, *a, **kw):
+        raise main.simrun.SimrunError("no room")
+    monkeypatch.setattr(main.simrun, "stage_input", refuse)
+    with pytest.raises(main.simrun.SimrunError, match="no room"):
+        main.stage_themes(run, [entry])
+    assert list((run / "tmp").iterdir()) == []
+
+
+@needs_engine
+def test_preview_with_three_themes_gives_three_tiles_two_thirds_into_the_film(tmp_path, runs, capsys):
+    path = three_panel_board(tmp_path)               # 2 s at 10 fps: 20 frames
+    out = tmp_path / "sheet.png"
+    assert main.main(["preview", str(path), "-o", str(out), "--tile-width", "160",
+                      "--theme", "light", "--theme", "dark", "--theme", "contrast"]) == 0
+    assert board.png_size(out) == (2 * 160 + 3 * 8, 2 * (90 + 30) + 3 * 8)       # 3 tiles: 2 x 2 places
+    run = last_run(runs)
+    moments = json.loads((run / "preview.json").read_text())["moments"]
+    assert [(m["theme"], m["frame"]) for m in moments] == [("light", 13), ("dark", 13), ("contrast", 13)]
+    result = json.loads((run / "result.json").read_text())
+    assert result["sheet"]["themes"] == ["light", "dark", "contrast"]
+    assert "themes: light, dark, contrast" in capsys.readouterr().out
+
+
+@needs_engine
+def test_preview_at_gives_the_bare_frame_at_the_size_of_the_storyboard(tmp_path, runs):
+    path = three_panel_board(tmp_path)
+    out = tmp_path / "frame.png"
+    assert main.main(["preview", str(path), "-o", str(out), "--at", "4", "--theme", "dark"]) == 0
+    assert board.png_size(out) == (320, 180)
+    moments = json.loads((last_run(runs) / "preview.json").read_text())["moments"]
+    assert len(moments) == 1 and moments[0]["tau"] == 4.0 and moments[0]["seconds"] == pytest.approx(1.0)
+    assert main.main(["preview", str(path), "-o", str(out), "--at", "4", "--tile-width", "240"]) == 0
+    assert board.png_size(out) == (240, 136)           # the height is rounded to an even number
+
+
+@needs_engine
+def test_preview_at_out_of_range_or_with_n_is_refused(tmp_path, runs, capsys):
+    path = three_panel_board(tmp_path)
+    out = tmp_path / "frame.png"
+    assert main.main(["preview", str(path), "-o", str(out), "--at", "99"]) == 1
+    assert "--at 99 is outside the range of the film, 0 to 8" in capsys.readouterr().err
+    assert main.main(["preview", str(path), "-o", str(out), "--at", "1", "--n", "3"]) == 1
+    assert "--at and --n cannot be used together" in capsys.readouterr().err
+    assert not runs.exists() or not any(runs.iterdir())
+
+
+@needs_engine
+def test_an_old_run_without_a_theme_still_resumes_and_is_collected(tmp_path, runs):
+    path = three_panel_board(tmp_path)
+    b, sources, rng = main.load_storyboard(path)
+    for rec in sources.values():
+        rec.pop("film")
+    params = {"_storyboard_src": str(path), "n": 2, "tile_width": 160, "tau": rng, "copy_to": None,
+              "sources": main._source_params(sources), "_sources": sources}
+    run = main.simrun.prepare(main.KIT, "preview", params)
+    job = json.loads((run / "job.json").read_text())
+    job["params"].pop("theme")                                    # how a run of version 0.1.0 looks
+    job["inputs"] = [i for i in job["inputs"] if i["role"] != "theme"]
+    (run / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    (run / "inputs" / "theme.json").unlink()
+    assert main.simrun.execute(run) == 0
+    result = main.simrun.collect(main.KIT, run)
+    assert result["checks_summary"] in ("pass", "warn") and result["sheet"]["themes"] == ["light"]

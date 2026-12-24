@@ -462,6 +462,7 @@ KIT = simrun.Kit(
 )
 simrun.load_package(KIT)
 from simfilm import board  # noqa: E402
+from simfilm import themes  # noqa: E402
 from simfilm import video  # noqa: E402
 
 BoardError = board.BoardError
@@ -564,6 +565,64 @@ def load_storyboard(path) -> tuple:
     return b, sources, rng
 
 
+def cli_layers(text: str) -> list:
+    """The layers of one --theme value ("dark" or "dark,lab.json"); a relative file counts from
+    the current folder."""
+    return themes.load_layers(themes.split_cli(text), Path.cwd())
+
+
+def resolve_themes(b: dict, storyboard, cli: list | None) -> list:
+    """The themes to draw, fully resolved before any run folder exists.
+
+    The layers of each are the storyboard's `theme` followed by one --theme value (without
+    --theme: the storyboard's own theme alone, or `light`). A relative file in the storyboard
+    counts from the storyboard's folder. Returns [{"name", "layers", "theme"}]."""
+    base = []
+    if b.get("theme") is not None:
+        base = themes.load_layers(b["theme"], Path(storyboard).expanduser().resolve().parent)
+    wanted = list(cli or [])
+    out = []
+    for text in wanted or [None]:
+        layers = base + (cli_layers(text) if text is not None else [])
+        name = text if text is not None else (themes.display_name(layers) or "light")
+        out.append({"name": name, "layers": layers, "theme": themes.resolve(layers)})
+    return out
+
+
+def _theme_record(entry: dict, file: str, sha256: str) -> dict:
+    return {"name": entry["name"], "layers": themes.layer_records(entry["layers"]),
+            "file": file, "sha256": sha256}
+
+
+def stage_themes(run_dir: Path, entries: list) -> list:
+    """Write each resolved theme (with its font and logo files) into inputs/ and return the
+    entries job.json keeps. One theme: theme.json, theme_logo.png, theme_font.ttf; several:
+    theme_1.json, theme_1_logo.png and so on. The JSON is written to tmp/ first and the
+    temporary file is removed again, whatever happens."""
+    out = []
+    many = len(entries) > 1
+    for k, entry in enumerate(entries, 1):
+        prefix = f"theme_{k}" if many else "theme"
+        theme = entry["theme"]
+        files = {}
+        for label, path in (("logo", (theme.get("logo") or {}).get("file")),
+                            ("font", (theme.get("font") or {}).get("regular")),
+                            ("font_bold", (theme.get("font") or {}).get("bold"))):
+            if path:
+                name = f"{prefix}_{label}{Path(path).suffix.lower()}"
+                simrun.stage_input(run_dir, path, f"theme {label}", dest=name)
+                files[path] = name
+        tmp = run_dir / simrun.TMP_DIR / f"{prefix}.json"
+        try:
+            simrun.write_text(tmp, json.dumps(themes.full_shape(theme, files), indent=1,
+                                              ensure_ascii=False) + "\n")
+            staged = simrun.stage_input(run_dir, tmp, "theme", dest=f"{prefix}.json")
+        finally:
+            tmp.unlink(missing_ok=True)
+        out.append(_theme_record(entry, staged["path"], staged["sha256"]))
+    return out
+
+
 def warning_checks(data: dict) -> list:
     """The warnings a worker wrote (render.json, preview.json) as checks with status warn."""
     return [simrun.check(w["name"], w["value"], warn_lo=w.get("warn_lo"), warn_hi=w.get("warn_hi"),
@@ -608,6 +667,9 @@ def _prepare_sources(run_dir, params):
     src = params.pop("_storyboard_src", None)
     if src:
         params["storyboard"] = simrun.stage_input(run_dir, src, "storyboard", dest="storyboard.json")["path"]
+    wanted = params.pop("_themes", None)
+    params["theme"] = stage_themes(run_dir, wanted or [{"name": "light", "layers": [],
+                                                        "theme": themes.default()}])
     _record_parents(run_dir, params.pop("_sources"))
     return [simrun.Step("film-python", ["worker.py", "job.json"])]
 
@@ -636,8 +698,14 @@ def collect_render(run_dir, job):
             "render": {k: data.get(k) for k in ("frames_written", "render_seconds", "workers",
                                                 "compose_seconds_per_frame", "chunks", "chunks_resumed",
                                                 "tau_from", "tau_to")},
-            "video": {"size": s["size"], "fps": fps, "duration_s": dur, "draft": s["draft"]},
+            "video": {"size": s["size"], "fps": fps, "duration_s": dur, "draft": s["draft"],
+                      "theme": _theme_names(job)[0]},
             "checks": checks}
+
+
+def _theme_names(job) -> list:
+    """The theme names of a run; an old run without params.theme was drawn in `light`."""
+    return [t.get("name") or "light" for t in (job.get("params") or {}).get("theme") or []] or ["light"]
 
 
 def format_render(result):
@@ -659,8 +727,10 @@ def prepare_preview(run_dir, params, host, np):
 def collect_preview(run_dir, job):
     data = simrun.read_json(run_dir / "preview.json")
     lay = data["layout"]
-    n = job["params"]["n"]
-    return {"outputs": {"sheet": "sheet.png"}, "sheet": lay, "moments": data["moments"],
+    names = _theme_names(job)
+    n = job["params"]["n"] * len(names)
+    return {"outputs": {"sheet": "sheet.png"}, "sheet": {**lay, "themes": names},
+            "moments": data["moments"],
             "checks": [simrun.check("tiles", min(n, lay["cols"] * lay["rows"]), lo=n, hi=n)]
             + warning_checks(data)}
 
@@ -669,6 +739,8 @@ def format_preview(result):
     lay = result.get("sheet") or {}
     text = (f"contact sheet: {Path(result['run_dir']) / 'sheet.png'} ({lay.get('cols')} x {lay.get('rows')} "
             f"tiles, {lay.get('width')} x {lay.get('height')} px)")
+    if len(lay.get("themes") or []) > 1:
+        text += "\nthemes: " + ", ".join(lay["themes"])
     if result.get("copied_to"):
         text += f"\ncopied to: {result['copied_to']}"
     return "\n".join([text] + format_warnings(result))
@@ -814,6 +886,54 @@ def _warn(rng: dict) -> None:
         print(f"warning: {text}", file=sys.stderr)
 
 
+def _new_theme(text, out: Path) -> tuple:
+    """(the `theme` value of a new storyboard, the line `new` prints about it).
+
+    No --theme: "dark". With --theme T: exactly T; a file counts from the folder of the
+    storyboard, so it is written relative to it. A file theme without a background is light, and
+    the line says how to get a dark one."""
+    if text is None:
+        return "dark", "theme: dark (for a white background: --theme light)"
+    parts = themes.split_cli(text)
+    layers = themes.load_layers(parts, Path.cwd())
+    fixed = []
+    for part in parts:
+        if themes.is_path(part):
+            path = Path(part).expanduser().resolve()
+            part = os.path.relpath(path, out.parent.resolve())
+        fixed.append(part)
+    note = f"theme: {text}"
+    builtin = any(layer["kind"] == "built-in" for layer in layers)
+    background = any((layer["data"].get("colors") or {}).get("background") for layer in layers)
+    if not builtin and not background:
+        note += f" (light background; for a dark one: --theme dark,{text})"
+    return (fixed[0] if len(fixed) == 1 else fixed), note
+
+
+def cmd_themes(args) -> int:
+    """List the themes, or show one (a name, a file, or "dark,lab.json"). Needs no engine."""
+    if not args.theme:
+        rows = themes.list_themes()
+        if args.json:
+            print(json.dumps(rows, indent=1, ensure_ascii=False))
+            return 0
+        for r in rows:
+            where = "built-in" if r["origin"] == "built-in" else r["origin"]
+            print(f"{r['name']:16} {where}")
+            print(f"  {r['error'] and 'error: ' + r['error'] or r['description']}")
+        print(f"own themes: put NAME.json in {themes.folder()} (or set SIMFILM_THEMES)")
+        return 0
+    layers = cli_layers(args.theme)
+    theme = themes.resolve(layers)
+    if args.json:
+        print(json.dumps(themes.full_shape(theme), indent=1, ensure_ascii=False))
+        return 0
+    print(f"theme: {themes.display_name(layers)}")
+    for line in themes.describe(theme):
+        print(line)
+    return 0
+
+
 def cmd_new(args) -> int:
     out = Path(args.output).expanduser()
     if out.exists() and not args.force:
@@ -825,9 +945,12 @@ def cmd_new(args) -> int:
         if problems:
             raise BoardError(f"source {spec}: " + "; ".join(problems[:5]))
         sources.append((rec["spec"], rec["film"]))
+    spec, theme_note = _new_theme(args.theme, out)
+    mfac = themes.margin_factor(themes.resolve(themes.load_layers(
+        spec, out.parent.resolve() if args.theme else Path.cwd()))["text_scale"])
     b = board.new_board(sources, sync=args.sync, title=args.title, mixed_units=args.mixed_units,
-                        language=args.lang)
-    films = {spec: f for spec, f in sources}
+                        language=args.lang, theme=spec, mfac=mfac)
+    films = {spec_: f for spec_, f in sources}
     rng = board.check_sources(b, films)
     _warn(rng)
     for text in rng["notes"]:
@@ -836,11 +959,12 @@ def cmd_new(args) -> int:
     simrun.write_text(out, json.dumps(b, indent=1, ensure_ascii=False) + "\n")
     if args.json:
         print(json.dumps({"storyboard": str(out.resolve()), "panels": len(b["panels"]),
-                          "sync": b["sync"]["quantity"], "range": rng}, indent=1))
+                          "sync": b["sync"]["quantity"], "theme": spec, "range": rng}, indent=1))
         return 0
     print(f"storyboard: {out.resolve()}")
     for p in b["panels"]:
         print(f"  {p['id']:6} {p['kind']:8} {p.get('source', '')}  rect {p['rect']}")
+    print(theme_note)
     print(f"sync on {b['sync']['quantity']!r} from {rng['from']:g} to {rng['to']:g}; "
           f"{b['duration_s']} s at {b['fps']} fps. Next: {KIT.cmd} preview {out} -o sheet.png")
     return 0
@@ -850,6 +974,7 @@ def cmd_render(args) -> int:
     ffmpeg, ffprobe = _need_ffmpeg()
     copy_to = check_target(args.output, "file")
     b, sources, rng = load_storyboard(args.storyboard)
+    chosen = resolve_themes(b, args.storyboard, [args.theme] if args.theme else None)
     _warn(rng)
     settings = board.output_settings(b, args.draft)
     if args.np is None:
@@ -857,7 +982,7 @@ def cmd_render(args) -> int:
     params = {"_storyboard_src": str(Path(args.storyboard).expanduser().resolve()), "draft": bool(args.draft), "settings": settings,
               "warnings": rng.pop("sparse"),
               "sources": _source_params(sources), "tau": rng, "ffmpeg": ffmpeg, "ffprobe": ffprobe,
-              "chunk_s": chunk_seconds(), "copy_to": copy_to, "_sources": sources}
+              "chunk_s": chunk_seconds(), "copy_to": copy_to, "_sources": sources, "_themes": chosen}
     for rec in sources.values():
         rec.pop("film", None)
     result = simrun.run_calculation(KIT, "render", params, args)
@@ -867,17 +992,28 @@ def cmd_render(args) -> int:
 def cmd_preview(args) -> int:
     copy_to = check_target(args.output, "file")
     b, sources, rng = load_storyboard(args.storyboard)
+    chosen = resolve_themes(b, args.storyboard, args.theme)
     _warn(rng)
-    if args.n < 1 or args.n > 48:
+    several = len(chosen) > 1
+    if args.at is not None and args.n is not None:
+        raise BoardError("--at and --n cannot be used together; --at draws one moment")
+    n = args.n if args.n is not None else (1 if several or args.at is not None else 12)
+    if n < 1 or n > 48:
         raise BoardError("--n must be between 1 and 48")
-    if args.tile_width < 160 or args.tile_width > 1920:
+    if args.tile_width is not None and (args.tile_width < 160 or args.tile_width > 1920):
         raise BoardError("--tile-width must be between 160 and 1920")
+    if args.at is not None and not rng["from"] <= args.at <= rng["to"]:
+        raise BoardError(f"--at {args.at:g} is outside the range of the film, {rng['from']:g} to "
+                         f"{rng['to']:g} (in the unit of the sync quantity)")
+    bare = args.at is not None and not several
     for rec in sources.values():
         rec.pop("film", None)
-    params = {"_storyboard_src": str(Path(args.storyboard).expanduser().resolve()), "n": args.n, "tile_width": args.tile_width,
+    params = {"_storyboard_src": str(Path(args.storyboard).expanduser().resolve()), "n": n,
+              "tile_width": args.tile_width or (b["size"][0] if bare else 800), "at": args.at,
+              "bare": bare,
               "warnings": rng.pop("sparse"),
               "sources": _source_params(sources), "tau": rng, "copy_to": copy_to,
-              "_sources": sources}
+              "_sources": sources, "_themes": chosen}
     args.np = None
     result = simrun.run_calculation(KIT, "preview", params, args)
     return simrun.result_exit_code(result)
@@ -1221,6 +1357,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lang", choices=board.LANGS, default="de",
                    help="language of the film: de (default; decimal comma, end note \"Ende des Laufs\") "
                         "or en")
+    p.add_argument("--theme", metavar="T",
+                   help="theme of the film: a name (light, dark, contrast, or a file NAME.json in the "
+                        "theme folder), a .json file, or several joined by commas, later ones on top "
+                        "(default: dark). A file alone gives a light film; add dark first for a dark "
+                        "one: dark,lab.json")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_new)
 
@@ -1228,6 +1369,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("storyboard")
     p.add_argument("--draft", action="store_true", help="854 x 480 at 15 fps instead of the storyboard size")
     p.add_argument("-o", "--output", help="also copy the MP4 here; the name must end in .mp4 (or be an existing folder)")
+    p.add_argument("--theme", metavar="T",
+                   help="draw with this theme on top of the storyboard's own (a name, a .json file, "
+                        "or names joined by commas)")
     p.add_argument("--json", action="store_true")
     simrun.add_run_options(p, KIT)
     for action in p._actions:
@@ -1240,11 +1384,26 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("preview", help="contact sheet of equally spaced moments")
     p.add_argument("storyboard")
     p.add_argument("-o", "--output", required=True, help="PNG to write; the name must end in .png (or be an existing folder)")
-    p.add_argument("--n", type=int, default=12, help="number of moments (default 12)")
-    p.add_argument("--tile-width", type=int, default=800, help="width of one tile in pixels (default 800)")
+    p.add_argument("--n", type=int, default=None,
+                   help="number of moments per theme (default 12; 1 with several --theme; one moment "
+                        "is taken at two thirds of the film)")
+    p.add_argument("--tile-width", type=int, default=None,
+                   help="width of one tile in pixels (default 800; with --at the storyboard width)")
+    p.add_argument("--theme", metavar="T", action="append",
+                   help="draw with this theme on top of the storyboard's own; give it several "
+                        "times for one block of tiles per theme")
+    p.add_argument("--at", type=float, metavar="T",
+                   help="one frame at this value of the sync quantity, without label or border")
     p.add_argument("--name", help="run folder name")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_preview)
+
+    p = sub.add_parser("themes", help="list the themes, or show one with its colours and contrast")
+    p.add_argument("theme", nargs="?", metavar="T",
+                   help="a name, a .json file, or several joined by commas; without it: the list")
+    p.add_argument("--json", action="store_true",
+                   help="the list as JSON; for one theme the full theme, which loads again as a file")
+    p.set_defaults(func=cmd_themes)
 
     p = sub.add_parser("export-manim", help="npz with the keys of manim-kit's sim template (kind field)")
     p.add_argument("source", metavar="SRC")

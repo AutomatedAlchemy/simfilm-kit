@@ -25,6 +25,7 @@ import numpy as np  # noqa: E402
 
 import board  # noqa: E402
 import film  # noqa: E402
+import themes  # noqa: E402
 
 CHUNKS = Path("chunks")
 
@@ -51,6 +52,23 @@ def source_dirs(params: dict) -> dict:
     return out
 
 
+def run_themes(params: dict) -> list:
+    """[(name, theme)] of this run. Only the files inputs/theme*.json that prepare staged are
+    read, and each must still have the sha256 job.json recorded. A run made before themes existed
+    has no params.theme and draws `light`."""
+    out = []
+    for rec in params.get("theme") or []:
+        path = Path(rec["file"])
+        if path.parent != Path("inputs") or not (path.name.startswith("theme")
+                                                  and path.name.endswith(".json")):
+            raise SystemExit(f"error: theme file {rec['file']} is not an inputs/theme*.json file")
+        if not path.is_file() or sha256(path) != rec["sha256"]:
+            raise SystemExit("error: the theme changed since this render was prepared; "
+                             "start a new render")
+        out.append((rec.get("name") or "light", themes.load_staged(path)))
+    return out or [("light", themes.default())]
+
+
 def load(params: dict):
     b = board.validate(simrun.read_json(params["storyboard"]))
     sources = film.load_sources(source_dirs(params))
@@ -67,7 +85,8 @@ def _init(params: dict, settings: dict) -> None:
         return
     b, sources = load(params)
     _STATE["comp"] = film.Composer(b, settings["size"], sources,
-                                   (params["tau"]["from"], params["tau"]["to"]))
+                                   (params["tau"]["from"], params["tau"]["to"]),
+                                   theme=run_themes(params)[0][1])
 
 
 def warnings_for(params: dict, comp) -> list:
@@ -231,31 +250,49 @@ def ffmpeg_version(ffmpeg: str) -> str:
 def preview(job: dict) -> None:
     params = job["params"]
     b, sources = load(params)
+    chosen = run_themes(params)
     n = int(params["n"])
     fps, dur = b["fps"], float(b["duration_s"])
     total = board.frame_count(fps, dur)
-    kn = board.knots(b, params["tau"]["from"], params["tau"]["to"])
-    if n == 1:
-        idx = [0]
+    fractions, taus = board.knots(b, params["tau"]["from"], params["tau"]["to"])
+    at = params.get("at")
+    if at is not None:
+        moments_at = [(None, float(at))]
     else:
-        idx = [int(round(i * (total - 1) / (n - 1))) for i in range(n)]
+        if n == 1:
+            idx = [int(round(2 * (total - 1) / 3))]      # one moment: two thirds into the film
+        else:
+            idx = [int(round(i * (total - 1) / (n - 1))) for i in range(n)]
+        moments_at = [(k, board.tau_at(k / (total - 1), (fractions, taus))) for k in idx]
     w, h = b["size"]
     tile_w = int(params["tile_width"])
     tile_h = int(round(tile_w * h / w / 2)) * 2
-    # the layout warnings are measured on a figure of the storyboard's own size; the
-    # tiles are drawn by the same Composer that render uses, at the tile size
-    full = film.Composer(b, b["size"], sources, (params["tau"]["from"], params["tau"]["to"]))
-    warnings = warnings_for(params, full)
-    full.close()
-    comp = film.Composer(b, (tile_w, tile_h), sources, (params["tau"]["from"], params["tau"]["to"]))
-    tiles, labels, moments = [], [], []
-    for i, k in enumerate(idx):
-        tau = board.tau_at(k / (total - 1), kn)
-        tiles.append(comp.draw(tau))
-        sec = k / fps
-        labels.append(f"{i + 1}. {sec:.2f} s   {comp.readout_text(tau)}")
-        moments.append({"frame": k, "seconds": round(sec, 4), "tau": tau})
-    sheet, lay = film.contact_sheet(tiles, labels, tile_w, tile_h)
+    rng = (params["tau"]["from"], params["tau"]["to"])
+    several = len(chosen) > 1
+    tiles, labels, moments, warnings = [], [], [], []
+    for name, theme in chosen:        # one theme is built and drawn completely before the next
+        # the layout warnings are measured on a figure of the storyboard's own size; the
+        # tiles are drawn by the same Composer that render uses, at the tile size
+        full = film.Composer(b, b["size"], sources, rng, theme=theme)
+        for w_ in warnings_for(params, full):
+            if w_ not in warnings:
+                warnings.append(w_)
+        full.close()
+        comp = film.Composer(b, (tile_w, tile_h), sources, rng, theme=theme)
+        for i, (k, tau) in enumerate(moments_at):
+            tiles.append(comp.draw(tau))
+            sec = (k / fps) if k is not None else board.interp(tau, taus, fractions) * dur
+            prefix = f"{name}: " if several else ""
+            labels.append(f"{prefix}{i + 1}. {sec:.2f} s   {comp.readout_text(tau)}")
+            moments.append({"frame": k, "seconds": round(sec, 4), "tau": tau, "theme": name})
+        comp.close()
+    if params.get("bare") and len(tiles) == 1:
+        from PIL import Image
+        sheet = Image.fromarray(tiles[0])
+        lay = {"cols": 1, "rows": 1, "tile": [tile_w, tile_h], "strip": 0, "gap": 0,
+               "width": tile_w, "height": tile_h}
+    else:
+        sheet, lay = film.contact_sheet(tiles, labels, tile_w, tile_h)
     with simrun.atomic_open("sheet.png") as fh:
         sheet.save(fh, format="PNG")
     simrun.write_json("preview.json", {"layout": lay, "moments": moments, "warnings": warnings,
