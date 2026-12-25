@@ -420,3 +420,22 @@ def test_r3_skill_text_names_the_new_options():
                    "`profile.legend_loc`", "log10_", "already one frame per step",
                    "about 116 characters", "patch"):
         assert needle in text, needle
+
+
+def test_skill_text_lists_every_warning_and_counts_the_look_ones():
+    import re
+    kit = Path(__file__).resolve().parent.parent
+    stems = set()
+    for name in ("film.py", "themes.py", "board.py", "worker.py"):
+        for m in re.finditer(r'"name": f?"([a-z_]+)(?:\{[^"]*)?"', (kit / name).read_text(encoding="utf-8")):
+            stems.add(m.group(1).rstrip("_"))
+    warn = {x for x in stems if x.startswith(("frames_per_s", "scale", "fill", "title_cut", "caption_", "footer_cut",
+                                              "glyph_missing", "guide_hidden", "legend_covers", "theme_",
+                                              "logo_contrast", "frames_white"))}
+    text = " ".join(main.SKILL_MD_CONTENT.split())
+    assert len(warn) >= 12, warn
+    for stem in warn:
+        assert f"`{stem}" in text, stem
+    look = [x for x in warn if x.startswith(("theme_", "logo_", "frames_white"))]
+    words = {4: "four", 5: "five", 6: "six", 7: "seven"}
+    assert f"The look adds {words[len(look)]} more" in text

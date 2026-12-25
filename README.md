@@ -67,8 +67,9 @@ size, line width, the font and a logo:
 | `simfilm-kit preview board.json --at 100 --theme light -o slide.png` | one bare frame at a value of the sync quantity |
 
 A storyboard without `theme` is light, so old storyboards keep their look. The six curve colours of
-0.1.0 come back with a `series_colors` list in the storyboard. A text colour with low contrast, a
-logo that melts into its ground, or white frames in a dark film give a warning in the checks.
+0.1.0 come back with a `series_colors` list in the storyboard. A text colour, a curve or a reference
+line with low contrast, a logo that melts into its ground, or white frames in a dark film give a
+warning in the checks.
 Details, all values and the font and logo rules are in [docs/themes.md](docs/themes.md).
 
 ### With other kits
