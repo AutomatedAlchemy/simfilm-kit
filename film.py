@@ -125,7 +125,10 @@ def theme_file_problem(theme):
 
 def setup_matplotlib(theme=None) -> None:
     """Set every rcParam a theme decides: font sizes, colours and the widths of axes, ticks
-    and grid. Called by each Composer, so a theme never leaks into the next one."""
+    and grid. Called by each Composer, so a theme never leaks into the next one. Everything else
+    goes back to matplotlib's defaults first, so a user's matplotlibrc cannot change a film
+    (rcdefaults leaves the backend alone)."""
+    matplotlib.rcdefaults()
     theme = themes.default() if theme is None else theme
     c = theme["colors"]
     font = theme.get("font")

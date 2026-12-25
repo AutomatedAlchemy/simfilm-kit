@@ -280,4 +280,5 @@ White pictures and white imported videos are drawn as they are: readable on the 
   sha256 changed: "the theme changed since this render was prepared (inputs/theme.json); put the original
   file back and resume, or start a new render". So chunks of two looks are never joined on resume.
 - A run made before 0.2.0 has no theme. The worker draws it in `light`.
-- Every composer sets all rcParams of its theme, so a user's `matplotlibrc` no longer changes a film.
+- Every composer resets matplotlib to its defaults and then sets the rcParams of its theme, so a user's
+  `matplotlibrc` does not change a film. The backend stays Agg.

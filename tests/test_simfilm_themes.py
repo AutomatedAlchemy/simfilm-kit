@@ -1122,6 +1122,32 @@ def test_several_themes_name_the_theme_in_every_layout_warning(tmp_path):
     assert not any(w["text"].startswith("theme ") for w in film.layout_warnings(plain))
 
 
+def test_a_matplotlibrc_does_not_change_a_film(tmp_path):
+    film = _film_module()
+    import matplotlib
+    import numpy as np
+
+    runs_ = two_runs(tmp_path)
+
+    def frame(theme):
+        comp = compose(film, all_kinds(), runs_, theme=theme)
+        out = comp.draw(1.5).copy()
+        comp.close()
+        return out
+
+    before = {t: frame(t) for t in ("dark", "light")}
+    backend = matplotlib.get_backend()
+    # what a user's matplotlibrc sets on import
+    matplotlib.rcParams.update({"xtick.labelcolor": "black", "ytick.labelcolor": "black",
+                                "axes.spines.top": False, "xtick.direction": "in", "axes.grid": True})
+    try:
+        for t, want in before.items():
+            assert np.array_equal(frame(t), want)
+        assert matplotlib.get_backend() == backend and backend.lower() == "agg"
+    finally:
+        matplotlib.rcdefaults()
+
+
 # ── 16 to 18. the theme in a run folder ─────────────────────────────────────
 
 ENGINE_OK = bool(main.engine_python()) and Path(main.engine_python()).is_file()
