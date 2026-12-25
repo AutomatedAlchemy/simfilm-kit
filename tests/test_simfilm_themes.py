@@ -348,6 +348,7 @@ def test_the_old_guide_of_the_old_colours_is_unchanged():
 
 def test_curves_stay_apart_in_four_kinds_of_sight():
     np = pytest.importorskip("numpy")
+    # the matrices of the colour blindness simulation: Machado, Oliveira, Fernandes (2009), see README References
     machado = {
         "normal": np.eye(3),
         "protan": np.array([[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216],
@@ -368,6 +369,7 @@ def test_curves_stay_apart_in_four_kinds_of_sight():
         f = np.where(t > 216 / 24389, np.cbrt(t), (24389 / 27 * t + 16) / 116)
         return np.array([116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])])
 
+    # CIEDE2000 as in Sharma, Wu, Dalal (2005), see README References
     def de2000(p, q):
         L1, a1, b1 = p
         L2, a2, b2 = q

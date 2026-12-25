@@ -191,8 +191,9 @@ the axis labels of the bottom panels. The check `caption_covers_N_ID` says so.
 ### Contrast and colour distance
 
 Contrast is the WCAG ratio against `background`. Text needs 4.5 and lines need 3. The tests also
-check that every pair of the six curve colours of a built-in theme is at least 10 apart (CIEDE2000)
-for normal sight and for the three kinds of colour blindness (simulated after Machado 2009).
+check that every pair of the six curve colours of a built-in theme is at least 10 apart ([CIEDE2000](../README.md#references))
+for normal sight and for the three kinds of colour blindness (simulated after
+[Machado 2009](../README.md#references)).
 
 | Contrast | `light` | `dark` | `contrast` |
 |---|---|---|---|

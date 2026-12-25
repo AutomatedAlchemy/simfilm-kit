@@ -203,6 +203,12 @@ What changed in each version is in [docs/themes.md](docs/themes.md#changed-in-03
 - No audio or narration.
 - At most 20,000 frames and 120 fps per film.
 
+## References
+
+- Curve colours of the theme `dark` (#56b4e9, #e69f00, #009e73, #f0e442, #cc79a7, #d55e00) are colours of the Okabe-Ito palette, in another order and without its blue and black: M. Okabe, K. Ito, Color Universal Design (CUD): How to make figures and presentations that are friendly to Colorblind people (2002, modified 2008), Fig. 16: <https://jfly.uni-koeln.de/color/>.
+- Matrices of the colour blindness simulation in `tests/test_simfilm_themes.py` and the result in `docs/themes.md`: G. M. Machado, M. M. Oliveira, L. A. F. Fernandes, A Physiologically-based Model for Simulation of Color Vision Deficiency, IEEE Trans. Vis. Comput. Graph. 15(6), 1291-1298 (2009): <https://doi.org/10.1109/TVCG.2009.113>.
+- CIEDE2000 colour difference (function `de2000` in the same test): G. Sharma, W. Wu, E. N. Dalal, The CIEDE2000 color-difference formula: Implementation notes, supplementary test data, and mathematical observations, Color Res. Appl. 30(1), 21-30 (2005): <https://doi.org/10.1002/col.20070>.
+
 ## Tests and licence
 
 ```bash
