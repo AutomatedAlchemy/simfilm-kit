@@ -279,6 +279,55 @@ def test_a_guide_label_in_a_stacked_flat_panel_leaves_the_curve_and_the_marker(t
     assert [n for n, b in panel.legend_obstacles() if "guide label" in n and b.bounds == box.bounds]
 
 
+def _guide_boxes(comp, panel):
+    lines = [ln for ln in panel.ax.lines if hasattr(ln, "guide_label")]
+    return lines, [ln.guide_label.get_window_extent(comp.renderer) for ln in lines]
+
+
+def _stacked_guides(tmp_path, size, guides, rect=(0.01, 0.55, 0.98, 0.25), second=False, **curve):
+    film = _film_module()
+    a = coarsening_film(tmp_path, "a")
+    _csv(a / "curves.csv", ["t", "L_film"], [list(r) for r in FLAT_CURVE])
+    sources, extra = {"a": a}, {}
+    if second:
+        b = coarsening_film(tmp_path, "b")
+        _csv(b / "curves.csv", ["t", "L_film"], [[t, 3.9 * t ** (1 / 3)] for t, _ in FLAT_CURVE])
+        sources["b"], extra["series"] = b, [{"source": "b", "y": "L_film"}]
+    comp = compose(film, [{"id": "c", "kind": "curve", "source": "a", "rect": list(rect),
+                           "curve": {"x": "t", "y": "L_film", "logx": True, "logy": True,
+                                     "guides": guides, **extra, **curve}}],
+                   sources, (0.5, 400.0), size=size)
+    return comp, comp.panels[0]
+
+
+def test_a_guide_label_in_a_stacked_film_stays_clear_of_a_fixed_legend(tmp_path):
+    comp, panel = _stacked_guides(tmp_path, (1080, 1080), [{"slope": 0.5, "label": "Steigung 1/2"}],
+                                  second=True, legend_loc="lower center")
+    _, (box,) = _guide_boxes(comp, panel)
+    assert not box.overlaps(panel.legend.get_window_extent(comp.renderer))
+    assert not panel.legend_hides()
+
+
+def test_the_guide_labels_of_a_stacked_film_avoid_each_other_and_the_other_guides(tmp_path):
+    guides = [{"slope": 0.5, "label": "Steigung 0.5"}, {"slope": 0.33, "label": "Steigung 0.33"},
+              {"slope": 0.25, "label": "Steigung 0.25"}]
+    for size in ((1080, 1080), (1080, 1350)):
+        comp, panel = _stacked_guides(tmp_path / str(size[1]), size, guides)
+        lines, boxes = _guide_boxes(comp, panel)
+        for i in range(3):
+            for j in range(i + 1, 3):
+                assert not boxes[i].overlaps(boxes[j]), (size, i, j)
+            assert panel._covered_box(boxes[i], [ln.get_data() for ln in lines]) == 0, (size, i)
+
+
+def test_a_guide_label_in_a_stacked_film_leaves_its_own_guide_when_room_is_beside_it(tmp_path):
+    # one series, one guide: the label may be left- or right-aligned at a place along the guide
+    comp, panel = _stacked_guides(tmp_path, (1080, 1080), [{"slope": 0.5, "label": "Steigung 0.5"}])
+    lines, (box,) = _guide_boxes(comp, panel)
+    assert panel._covered_box(box, [ln.get_data() for ln in lines]) == 0
+    assert lines[0].guide_label.covered == 0
+
+
 def test_a_wide_film_keeps_the_four_places_at_the_end_of_the_guide(tmp_path):
     rows = [(10 * 2 ** k, 7 * 2 ** (0.33 * k)) for k in range(11)]
     comp, panel, g = _guide_composer(tmp_path, rows, [0, 0.1, 1, 0.16], (1920, 1080), (10.0, 10240.0),

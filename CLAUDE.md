@@ -100,9 +100,10 @@ needs room, and no phrase is cut without asking.
   cut (measured once at build time). Panels in one row get one label band (`extra_top`). Guides
   (lw 1.2, darker shade, gaps 9.6 pt) are clipped to the axis limits; labels take the end side
   covering fewest curves. In a stacked film, when the best of the four end places covers
-  something, more places along the guide (middle, start, quarters; above and below) compete by
-  the same measure and must also clear the end markers (`CurvePanel._guide`); a wide film never
-  gets them.
+  something, more places along the guide (middle, start, quarters; above and below; centred,
+  starting or ending at the anchor) compete by the same measure. The other guides count as
+  curves. A place on an end marker, under a fixed legend or on a label already placed counts as
+  covered (`CurvePanel._label_guides`); a wide film never gets any of this.
 - Sizes: `board.SIZE_NAMES` (wide, 16:9, square, 1:1, 4:5, portrait, 9:16), `parse_size` for names
   and `WxH` (even, 64 to 7680). A string `size` in a storyboard is replaced by its pixels in
   `validate`. `draft_size`: short side 480, the long side by the rounding rule (405 gives 406).

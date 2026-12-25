@@ -480,14 +480,17 @@ class Panel:
             total += float(np.sum(lengths * share))
         return total
 
+    def _legend_style(self) -> dict:
+        return {"frameon": True, "framealpha": 0.85, "edgecolor": "none",
+                "facecolor": self.comp.colors["plot"], "labelcolor": self.comp.colors["axes"],
+                "handlelength": self.legend_handlelength()}
+
     def _legend(self, fig, loc: str) -> None:
         """The legend. "best" is chosen once at build time from legend_curves() (the
         complete curves, every profile of the film), never from the part drawn so far;
         "outside" puts it to the right of the axes and narrows the axes so that it stays
         inside the panel."""
-        style = {"frameon": True, "framealpha": 0.85, "edgecolor": "none",
-                 "facecolor": self.comp.colors["plot"], "labelcolor": self.comp.colors["axes"],
-                 "handlelength": self.legend_handlelength()}
+        style = self._legend_style()
         if loc == "outside":
             leg = no_math_legend(self.ax, loc="upper left", bbox_to_anchor=(1.02, 1.0),
                                  borderaxespad=0.0, **style)
@@ -796,8 +799,10 @@ class CurvePanel(Panel):
         self.ax.set_ylabel(cfg.get("ylabel") or column_label(first.film, sx["y"]), parse_math=False)
         self.ax.grid(True, which="major", color=colors["grid"], lw=lw["grid"])
         self.hidden_guides = []
+        self._guide_lines = []
         for i, g in enumerate(cfg.get("guides") or []):
             self._guide(g, i)
+        self._label_guides(cfg.get("legend_loc") or "best")
         if self.comp.lang == "de":
             german_ticks(self.ax)
         self.legend = None
@@ -847,49 +852,92 @@ class CurvePanel(Panel):
         color = guide_color(s["color"], self.comp.colors["plot"])
         (line,) = self.ax.plot(xg, yg, color=color, lw=self.comp.lw["guide"],
                                ls=GUIDE_DASHES[i % len(GUIDE_DASHES)], zorder=2)
-        # the label sits at the line's end: above or below it, ending there or starting there.
-        # Of the four places the one wins that covers the least of the complete series curves
-        # and of the guide itself and stays inside the axes; ties keep the order below.
-        # In a stacked film (a flat curve panel) the end places can all be covered. Then more
-        # places along the guide compete by the same measure, and a place on an end marker of a
-        # curve counts as covered too. A wide film never gets them.
-        curves = [(c["x"], c["y"]) for c in self.series] + [(xg, yg)]
+        self._guide_lines.append({"line": line, "label": label, "color": color, "xg": xg, "yg": yg,
+                                  "lo": lo, "hi": hi, "at": (ax_, ay_), "slope": slope})
+
+    def _fixed_legend_box(self, loc: str):
+        """The display box of a legend with a fixed place inside the axes, built and removed
+        again; None when the panel has no such legend ("best" is chosen later from the guide
+        labels, "outside" lies beside the axes)."""
+        if len(self.series) < 2 or loc in ("best", "outside"):
+            return None
+        leg = no_math_legend(self.ax, loc=loc, **self._legend_style())
+        box = leg.get_window_extent(self.comp.renderer).padded(4)
+        leg.remove()
+        return box
+
+    def _label_guides(self, legend_loc: str) -> None:
+        """The labels of all guides, after all guide lines are drawn.
+
+        The label sits at the line's end: above or below it, ending there or starting there.
+        Of the four places the one wins that covers the least of the complete series curves
+        and of the guide itself and stays inside the axes; ties keep the order below.
+        In a stacked film (a flat curve panel) the end places can all be covered. Then more
+        places along the guide compete by the same measure, and a place on an end marker of a
+        curve counts as covered too. In a stacked film the other guides count as curves, and a
+        place under a fixed legend or on a label already placed counts as covered like a marker.
+        A wide film gets none of this."""
+        stacked = self.comp.stacked
+        legend_box = self._fixed_legend_box(legend_loc) if stacked else None
         axes_box = self.ax.get_window_extent(self.comp.renderer)
+        markers = [b for _, b in self._end_boxes()] if stacked else []
+        placed = []
+        for rec in self._guide_lines:
+            line, label, color = rec["line"], rec["label"], rec["color"]
+            xg, yg, lo, hi = rec["xg"], rec["yg"], rec["lo"], rec["hi"]
+            ax_, ay_ = rec["at"]
+            slope = rec["slope"]
+            curves = [(c["x"], c["y"]) for c in self.series]
+            curves += [(r["xg"], r["yg"]) for r in self._guide_lines] if stacked else [(xg, yg)]
+            avoid = ([legend_box] if legend_box is not None else []) + placed if stacked else []
 
-        def place(k, anchor, dx, dy, va, ha):
-            text = self.ax.annotate(label, anchor, xytext=(dx, dy), textcoords="offset points",
-                                    ha=ha, va=va, fontsize=self.comp.sizes["tick"], color=color,
-                                    annotation_clip=False)
-            text.set_parse_math(False)
-            box = text.get_window_extent(self.comp.renderer).padded(2)
-            outside = not (box.x0 >= axes_box.x0 and box.x1 <= axes_box.x1
-                           and box.y0 >= axes_box.y0 and box.y1 <= axes_box.y1)
-            return (self._covered_box(box, curves) + (1e6 if outside else 0.0), k, text, box)
+            def place(k, anchor, dx, dy, va, ha):
+                text = self.ax.annotate(label, anchor, xytext=(dx, dy), textcoords="offset points",
+                                        ha=ha, va=va, fontsize=self.comp.sizes["tick"], color=color,
+                                        annotation_clip=False)
+                text.set_parse_math(False)
+                box = text.get_window_extent(self.comp.renderer).padded(2)
+                outside = not (box.x0 >= axes_box.x0 and box.x1 <= axes_box.x1
+                               and box.y0 >= axes_box.y0 and box.y1 <= axes_box.y1)
+                cost = (self._covered_box(box, curves) + (1e6 if outside else 0.0)
+                        + MARKER_COVERED * sum(box.overlaps(b) for b in avoid))
+                return (cost, k, text, box)
 
-        places = ((6, "bottom", "right"), (-6, "top", "right"), (-6, "top", "left"), (6, "bottom", "left"))
-        options = [place(k, (xg[1], yg[1]), 4 if ha == "left" else 0, dy, va, ha)
-                   for k, (dy, va, ha) in enumerate(places)]
-        options.sort(key=lambda o: (o[0], o[1]))
-        if self.comp.stacked and options[0][0] > 0:
-            markers = [b for _, b in self._end_boxes()]
-            options = [(cost + MARKER_COVERED * sum(box.overlaps(b) for b in markers), k, text, box)
-                       for cost, k, text, box in options]
-            k = len(places)
-            for frac in GUIDE_LABEL_FRACTIONS:
-                x = lo * (hi / lo) ** frac
-                anchor = (x, ay_ * (x / ax_) ** slope)
-                ha = "left" if frac == 0 else "center"
-                for dy, va in ((6, "bottom"), (-6, "top")):
-                    cost, _, text, box = place(k, anchor, 4 if ha == "left" else 0, dy, va, ha)
+            places = ((6, "bottom", "right"), (-6, "top", "right"), (-6, "top", "left"), (6, "bottom", "left"))
+            options = [place(k, (xg[1], yg[1]), 4 if ha == "left" else 0, dy, va, ha)
+                       for k, (dy, va, ha) in enumerate(places)]
+            options.sort(key=lambda o: (o[0], o[1]))
+            if stacked and options[0][0] > 0:
+                options = [(cost + MARKER_COVERED * sum(box.overlaps(b) for b in markers), k, text, box)
+                           for cost, k, text, box in options]
+                k = len(places)
+                # centred, or starting at the anchor, first; then ending at it, and the other
+                # alignments after them, so that the order of the older places stays as it was
+                extra = []
+                for frac in GUIDE_LABEL_FRACTIONS:
+                    x = lo * (hi / lo) ** frac
+                    anchor = (x, ay_ * (x / ax_) ** slope)
+                    for dy, va in ((6, "bottom"), (-6, "top")):
+                        for ha in (("left",) if frac == 0 else ("center",)):
+                            extra.append((anchor, dy, va, ha))
+                for frac in GUIDE_LABEL_FRACTIONS:
+                    x = lo * (hi / lo) ** frac
+                    anchor = (x, ay_ * (x / ax_) ** slope)
+                    for dy, va in ((6, "bottom"), (-6, "top")):
+                        for ha in (("center", "right") if frac == 0 else ("left", "right")):
+                            extra.append((anchor, dy, va, ha))
+                for anchor, dy, va, ha in extra:
+                    cost, _, text, box = place(k, anchor, {"left": 4, "right": -4}.get(ha, 0), dy, va, ha)
                     options.append((cost + MARKER_COVERED * sum(box.overlaps(b) for b in markers),
                                     k, text, box))
                     k += 1
-            options.sort(key=lambda o: (o[0], o[1]))
-        for _, _, text, _ in options[1:]:
-            text.remove()
-        line.guide_label = options[0][2]
-        line.guide_label.covered = options[0][0]
-        line.guide_label.covered_other = options[1][0]
+                options.sort(key=lambda o: (o[0], o[1]))
+            for _, _, text, _ in options[1:]:
+                text.remove()
+            line.guide_label = options[0][2]
+            line.guide_label.covered = options[0][0]
+            line.guide_label.covered_other = options[1][0]
+            placed.append(options[0][3])
 
     def _end_boxes(self) -> list:
         """[(name, display box)] of the resting end marker of each curve that lies inside the axes."""
