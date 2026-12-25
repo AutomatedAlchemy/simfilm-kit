@@ -1073,7 +1073,7 @@ def cmd_themes(args) -> int:
 
 def _usage_if_too_many(exc: BoardError) -> BoardError:
     """The panels do not fit the size: a command line that cannot work, exit code 2."""
-    return UsageError(str(exc)) if str(exc) == board.TOO_MANY_PANELS else exc
+    return UsageError(str(exc)) if str(exc).startswith(board.TOO_MANY_PANELS) else exc
 
 
 def _storyboard_argument(specs: list):

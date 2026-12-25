@@ -223,7 +223,7 @@ def test_square_with_five_panels_gets_the_message_and_the_others_work(tmp_path, 
     for shape in ("4:5", "portrait"):
         got = board.new_board(films[:3], sync="t", mixed_units=True, size=SHAPES[shape])
         assert len(got["panels"]) == 5
-    with pytest.raises(BoardError, match="too many panels for this size; use portrait, wide or fewer sources"):
+    with pytest.raises(BoardError, match="too many panels for this size; use portrait, 4:5, wide or fewer sources"):
         board.new_board(films[:3], sync="t", mixed_units=True, size=SHAPES["square"])
     out = tmp_path / "x.json"
     args = [str(d) for d, _ in films[:3]]
@@ -862,3 +862,26 @@ def test_a_note_in_the_second_layout_counts_only_when_its_lines_fit_its_cell(tmp
     _assert_a_sound_layout("portrait", got)
     _assert_drawn_clear(tmp_path / "copy.json", "portrait", {"t": "A paragraph"})
 
+
+
+def test_the_refusal_names_4_5_only_where_it_has_more_room_and_a_shorter_note_only_with_a_note(tmp_path, capsys):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=True)
+    long_body = "\n".join(["A paragraph of the note that is long enough to wrap over several lines in a cell " * 3] * 4)
+    with_note = _write(tmp_path, [_field(d, (0.01, 0.085, 0.4, 0.55)), _note(long_body, (0.42, 0.085, 0.57, 0.55)),
+                                  _curve(d, (0.01, 0.65, 0.98, 0.27))], "n.json")
+    f, g = board.Film(d), board.Film(src.frames_film(tmp_path, "fr", size=(80, 60)))
+    prof = board.Film(src.profile_film(tmp_path, "p"))
+    films = [("a", f), ("b", g), ("c", prof)]
+    text = {}
+    for shape in ("square", "4:5"):
+        out = tmp_path / f"{shape[0]}.json"
+        assert main.main(["new", str(with_note), "--size", shape, "-o", str(out)]) == 2
+        text[shape] = capsys.readouterr().err
+    assert "use portrait, 4:5, wide, a shorter note or fewer sources" in text["square"]
+    assert "4:5" not in text["4:5"].replace("--size", "") and "a shorter note" in text["4:5"]
+    with pytest.raises(BoardError, match="too many panels for this size; use portrait, 4:5, wide or fewer sources"):
+        board.new_board([(str(f.dir), f), (str(g.dir), g), (str(prof.dir), prof)], sync="t", mixed_units=True,
+                        size=SHAPES["square"])
+    assert "4:5" not in board.too_many_message((1080, 1350), False)
+    assert "4:5" in board.too_many_message((1000, 1000), False) and "4:5" not in board.too_many_message((1000, 1334), True)

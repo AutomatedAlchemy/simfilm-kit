@@ -1511,7 +1511,7 @@ STACK_SIDE = 0.01             # left and right edge of a stacked layout, as a fr
 STACK_GAP_IN = 0.13           # gap between two panels of a stacked layout (inches)
 CBAR_BELOW_IN = 1.05          # room a colour bar below the image takes (film.py FieldPanel)
 CBAR_BELOW_RIGHT_IN = 0.3
-TOO_MANY_PANELS = "too many panels for this size; use portrait, wide or fewer sources"
+TOO_MANY_PANELS = "too many panels for this size"
 
 
 class StackItem:
@@ -1581,7 +1581,15 @@ def text_height(body: str, has_label: bool, size_pt: float, width_in: float) -> 
 
 
 def too_many_message(size, has_note: bool) -> str:
-    return TOO_MANY_PANELS
+    """The refusal of a layout: what to try instead. 4:5 is named when it is higher than `size`
+    (more room at the same width), a shorter note when the board has a note."""
+    tries = ["portrait"]
+    if size[1] / size[0] < SIZE_NAMES["4:5"][1] / SIZE_NAMES["4:5"][0] - 1e-9:
+        tries.append("4:5")
+    tries.append("wide")
+    if has_note:
+        tries.append("a shorter note")
+    return f"{TOO_MANY_PANELS}; use {', '.join(tries)} or fewer sources"
 
 
 def stack_layout(size, items: list, mfac: float = 1.0) -> list:
