@@ -1,0 +1,455 @@
+"""Square and portrait films: size names, the scale from the short side, the draft shape,
+stack_layout, the two-line header and the copy of a storyboard onto another size.
+
+The layout and size rules need the standard library only. Drawing needs numpy, matplotlib and Pillow."""
+import hashlib
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "simfilm_sources_sizes", Path(__file__).resolve().parent / "simfilm_sources.py")
+src = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = src
+_spec.loader.exec_module(src)
+main = src.load_main()
+board = src.load_board()
+BoardError = board.BoardError
+
+ENGINE_OK = bool(main.engine_python()) and Path(main.engine_python()).is_file()
+SHAPES = {"square": (1080, 1080), "4:5": (1080, 1350), "portrait": (1080, 1920)}
+
+
+def _film_module():
+    pytest.importorskip("numpy")
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("PIL")
+    sys.path.insert(0, str(src.KIT_DIR))
+    try:
+        sys.modules.setdefault("board", board)
+        spec = importlib.util.spec_from_file_location("simfilm_film_sizes", src.KIT_DIR / "film.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(str(src.KIT_DIR))
+    return mod
+
+
+def sources(tmp_path, n):
+    """The sources of 1 to 3 panels: a field; atoms and a curve; atoms, a profile and a curve."""
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    if not (tmp_path / "f").exists():
+        src.field_film(tmp_path, "f", curves=False)
+        src.frames_film(tmp_path, "fr", size=(80, 60))
+        src.profile_film(tmp_path, "p")
+    field, atoms, profile = (tmp_path / n / "film" for n in ("f", "fr", "p"))
+    chosen = {1: [field], 2: [atoms], 3: [atoms, profile]}[n]
+    return [(str(d), board.Film(d)) for d in chosen]
+
+
+def new(tmp_path, n, size, theme=None, mfac=1.0):
+    films = sources(tmp_path, n)
+    b = board.new_board(films, title="A title of some length", sync="t", mixed_units=True,
+                        language="en", theme=theme, mfac=mfac, size=size)
+    b["footer"] = "Footer text"
+    b["captions"] = [{"from": 0, "to": 1000, "text": "A caption that is long enough to need two lines "
+                                                     "when the frame is narrow"}]
+    return board.validate(b), films
+
+
+# ── names, pixels, draft shapes ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("text, want", [
+    ("wide", (1920, 1080)), ("16:9", (1920, 1080)), ("square", (1080, 1080)), ("1:1", (1080, 1080)),
+    ("4:5", (1080, 1350)), ("portrait", (1080, 1920)), ("9:16", (1080, 1920)), ("Portrait", (1080, 1920)),
+    ("1280x720", (1280, 720)), ("1000X1334", (1000, 1334)), ("720×1280", (720, 1280)),
+])
+def test_every_name_and_width_x_height_gives_its_pixels(text, want):
+    assert board.parse_size(text) == want
+
+
+@pytest.mark.parametrize("text", ["tall", "5:4", "", "1080", "1081x1920", "1080x1921", "32x32", "9000x1080", "0x0"])
+def test_unknown_names_odd_and_extreme_sizes_are_refused_with_the_names(text):
+    with pytest.raises(BoardError) as exc:
+        board.parse_size(text)
+    assert "portrait" in str(exc.value) and "WIDTHxHEIGHT" in str(exc.value)
+
+
+def test_a_name_in_the_storyboard_is_the_same_as_its_pixels():
+    panels = [{"id": "c", "kind": "curve", "rect": [0.0, 0.1, 0.9, 0.8], "source": "a:b", "curve": {"y": "y"}}]
+    assert board.validate(src.board_for(panels, size="portrait"))["size"] == [1080, 1920]
+    assert board.validate(src.board_for(panels, size="Square"))["size"] == [1080, 1080]
+    with pytest.raises(BoardError, match="portrait"):
+        board.validate(src.board_for(panels, size="tall"))
+
+
+@pytest.mark.parametrize("size, want", [
+    ((1920, 1080), [854, 480]), ((1280, 720), [854, 480]), ((1080, 1080), [480, 480]),
+    ((1080, 1350), [480, 600]), ((1080, 1920), [480, 854]), ((1000, 1334), [480, 640]),
+    ((1334, 1000), [640, 480]),
+])
+def test_draft_size_has_a_short_side_of_480(size, want):
+    assert board.draft_size(size) == want
+    b = src.board_for([], size=list(size))
+    assert board.output_settings(b, True)["size"] == want
+    assert board.output_settings(b, False)["size"] == list(size)
+
+
+def test_the_figure_is_10_8_inches_on_its_short_side():
+    for size in [(1920, 1080), (854, 480), (1080, 1080), (1080, 1350), (1080, 1920), (480, 854)]:
+        dpi, fw, fh = board.fig_geometry(size)
+        assert min(fw, fh) == pytest.approx(10.8) and dpi == pytest.approx(min(size) / 10.8)
+        assert (fw * dpi, fh * dpi) == pytest.approx(size)
+    assert board.fig_geometry((1920, 1080)) == (1080 / 10.8, 1920 / (1080 / 10.8), 10.8)
+    assert [board.is_stacked(s) for s in [(1920, 1080), (1350, 1080), (1080, 1080), (1080, 1350)]] == \
+        [False, False, True, True]
+
+
+# ── the wide film keeps its pixels ──────────────────────────────────────────
+
+# sha256 (first 16 hex) of one frame of a wide board on three synthetic sources, drawn before
+# square and portrait were added. The values hold for this matplotlib version.
+WIDE_MATPLOTLIB = "3.11.2"
+WIDE_HASHES = {"None-1920": "de32d0d6c53198a6", "None-854": "59192e5f0fc7f146",
+               "dark-1920": "d8537c14296cc062", "dark-854": "71650deeeaca8bcb",
+               "contrast-1920": "ffaca1b8df3ee135", "contrast-854": "be0f7247dd7f8a8a"}
+
+
+def test_a_wide_film_keeps_its_pixels_final_and_draft(tmp_path):
+    film = _film_module()
+    import matplotlib
+    from simfilm import themes
+    if matplotlib.__version__ != WIDE_MATPLOTLIB:
+        pytest.skip("the reference pixels belong to matplotlib " + WIDE_MATPLOTLIB)
+    films = [(str(src.field_film(tmp_path, "f", curves=True)), None), (str(src.frames_film(tmp_path, "fr")), None),
+             (str(src.profile_film(tmp_path, "p")), None)]
+    films = [(s, board.Film(s)) for s, _ in films]
+    got = {}
+    for theme in (None, "dark", "contrast"):
+        b = board.new_board(films, title="Wide check", sync="t", mixed_units=True, language="en", theme=theme)
+        b["footer"] = "Footer text"
+        b["captions"] = [{"from": 0, "to": 1000, "text": "A short caption"}]
+        b = board.validate(b)
+        th = themes.resolve(themes.load_layers(theme, tmp_path)) if theme else None
+        for size in ((1920, 1080), (854, 480)):
+            sources_ = film.load_sources({s: s for s, _ in films})
+            comp = film.Composer(b, size, sources_, (0.0, 20.0), theme=th) if th else \
+                film.Composer(b, size, sources_, (0.0, 20.0))
+            got[f"{theme}-{size[0]}"] = hashlib.sha256(comp.draw(5.0).tobytes()).hexdigest()[:16]
+            comp.close()
+    assert got == WIDE_HASHES
+
+
+# ── stack_layout ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_rects_are_inside_the_frame_and_do_not_overlap(tmp_path, shape, n):
+    b, _ = new(tmp_path, n, SHAPES[shape])
+    rects = [p["rect"] for p in b["panels"]]
+    assert b["size"] == list(SHAPES[shape])
+    _, _, fig_h = board.fig_geometry(SHAPES[shape])
+    for x, y, w, h in rects:                       # the header above, 1.25 in of room below
+        assert x >= 0 and y >= board.HEADER_IN / fig_h - 0.002 and x + w <= 1
+        assert y + h <= 1 - board.BOTTOM_IN / fig_h + 0.002
+    for i in range(len(rects)):
+        for j in range(i + 1, len(rects)):
+            assert board.overlap(rects[i], rects[j]) == 0
+
+
+def test_the_arrangements_follow_the_plan(tmp_path):
+    def places(n, shape):
+        b, _ = new(tmp_path, n, SHAPES[shape])
+        return [p["rect"] for p in b["panels"]]
+    # atoms and a curve: stacked, the image over the curve, in every shape
+    for shape in SHAPES:
+        image, curve = places(2, shape)
+        assert curve[1] > image[1] + image[3] and curve[2] > 0.9
+    # atoms, a profile and a curve: three rows in portrait, the two curves side by side otherwise
+    image, profile, curve = places(3, "portrait")
+    assert profile[1] > image[1] and curve[1] > profile[1]
+    for shape in ("4:5", "square"):
+        image, profile, curve = places(3, shape)
+        assert profile[1] == curve[1] and profile[0] < curve[0] and profile[1] > image[1]
+
+
+def test_one_square_field_has_its_colour_bar_below_in_4_5_and_portrait_and_at_the_right_in_square(tmp_path):
+    film = _film_module()
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=False)
+    films = [(str(d), board.Film(d))]
+    for shape, below in (("4:5", True), ("portrait", True), ("square", False)):
+        b = board.validate(board.new_board(films, sync="t", size=SHAPES[shape]))
+        rect = b["panels"][0]["rect"]
+        assert rect[2] > 0.5
+        comp = film.Composer(b, (SHAPES[shape][0] // 2, SHAPES[shape][1] // 2), film.load_sources({str(d): str(d)}),
+                             (0.0, 3.0))
+        try:
+            comp.draw(1.0)
+            assert comp.panels[0].cbar_below is below
+            assert [w["name"] for w in film.layout_warnings(comp)] == []
+        finally:
+            comp.close()
+
+
+def test_two_images_and_two_curves_are_two_by_two_or_in_rows(tmp_path):
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    a, b = src.field_film(tmp_path, "a", curves=True), src.frames_film(tmp_path, "b", size=(80, 60))
+    films = [(str(a), board.Film(a)), (str(b), board.Film(b))]
+    for shape in SHAPES:
+        got = board.new_board(films, sync="t", mixed_units=True, size=SHAPES[shape])
+        r = {p["id"]: p["rect"] for p in got["panels"]}
+        assert len(r) == 4
+        img1, img2, c1, c2 = r["a"], r["b"], r["curve1"], r["curve2"]
+        for i, one in enumerate((img1, img2, c1, c2)):
+            for two in (img1, img2, c1, c2)[i + 1:]:
+                assert board.overlap(one, two) == 0
+        if shape == "portrait":                        # image, image, then the two curves
+            assert img2[1] >= img1[1] + img1[3] and c1[1] >= img2[1] + img2[3] and c1[1] == c2[1]
+        else:                                          # 2 x 2
+            assert img1[0] + img1[2] <= img2[0] and c1[1] == c2[1] and c1[0] + c1[2] <= c2[0]
+            assert c1[1] >= max(img1[1] + img1[3], img2[1] + img2[3])
+
+
+def test_square_with_five_panels_gets_the_message_and_the_others_work(tmp_path, capsys):
+    pytest.importorskip("numpy")
+    films = [(str(d), board.Film(d)) for d in (
+        src.field_film(tmp_path, "a", curves=True), src.frames_film(tmp_path, "b"),
+        src.profile_film(tmp_path, "c"), src.field_film(tmp_path, "d", curves=True))]
+    for shape in ("4:5", "portrait"):
+        got = board.new_board(films[:3], sync="t", mixed_units=True, size=SHAPES[shape])
+        assert len(got["panels"]) == 5
+    with pytest.raises(BoardError, match="too many panels for this size; use portrait, wide or fewer sources"):
+        board.new_board(films[:3], sync="t", mixed_units=True, size=SHAPES["square"])
+    out = tmp_path / "x.json"
+    args = [str(d) for d, _ in films[:3]]
+    assert main.main(["new", *args, "--sync", "t", "--mixed-units", "--size", "square", "-o", str(out)]) == 2
+    assert "too many panels for this size" in capsys.readouterr().err and not out.exists()
+
+
+# ── drawing ─────────────────────────────────────────────────────────────────
+
+THEMES = ["light", "dark", "contrast"]
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("n", [1, 2, 3])
+@pytest.mark.parametrize("theme", THEMES)
+def test_header_panels_and_text_fit_in_every_shape(tmp_path, shape, n, theme):
+    from simfilm import themes
+    film = _film_module()
+    th = themes.resolve(themes.load_layers(theme, tmp_path))
+    mfac = themes.margin_factor(th["text_scale"])
+    size = SHAPES[shape]
+    b, films = new(tmp_path, n, size, theme=theme, mfac=mfac)
+    small = (size[0] // 2, size[1] // 2)                       # the same layout at half the pixels
+    comp = film.Composer(b, small, film.load_sources({s: s for s, _ in films}), (0.0, 30.0), theme=th)
+    try:
+        comp.draw(12.0)
+        bad = [w["name"] for w in film.layout_warnings(comp)
+               if not w["name"].startswith("frames_dark")]
+        assert bad == []
+        w_px, h_px = small
+        for p in comp.panels:                                     # axes, ticks, labels and legend inside
+            bb = p.drawing_bbox()
+            assert bb is not None and bb.x0 >= 0 and bb.y0 >= 0 and bb.x1 <= w_px and bb.y1 <= h_px
+        readout = comp.readout.get_window_extent(comp.renderer)
+        title = comp.fig.texts[[t.get_text() for t in comp.fig.texts].index("A title of some length")]
+        tb = title.get_window_extent(comp.renderer)
+        assert tb.x1 <= w_px and readout.x1 <= w_px and readout.y1 < tb.y0 + 1      # the readout is below the title
+        assert readout.y0 >= h_px * (1 - min(p.spec["rect"][1] for p in comp.panels)) - 1   # above the panels
+    finally:
+        comp.close()
+
+
+def test_a_logo_and_a_font_fit_the_header_in_every_shape(tmp_path):
+    from simfilm import themes
+    film = _film_module()
+    from PIL import Image
+    Image.new("RGBA", (300, 100), (200, 40, 20, 255)).save(tmp_path / "logo.png")
+    for place in ("top right", "bottom right"):
+        (tmp_path / "lab.json").write_text(json.dumps({
+            "colors": {"background": "#fff8ee", "text": "#222222"}, "text_scale": 1.12,
+            "logo": {"file": "logo.png", "place": place}}), encoding="utf-8")
+        th = themes.resolve(themes.load_layers(str(tmp_path / "lab.json"), tmp_path))
+        mfac = themes.margin_factor(th["text_scale"])
+        for shape, size in SHAPES.items():
+            b, films = new(tmp_path, 3, size, theme=str(tmp_path / "lab.json"), mfac=mfac)
+            small = (size[0] // 2, size[1] // 2)
+            comp = film.Composer(b, small, film.load_sources({s: s for s, _ in films}), (0.0, 30.0), theme=th)
+            try:
+                comp.draw(12.0)
+                assert [w["name"] for w in film.layout_warnings(comp)
+                        if not w["name"].startswith("frames_dark")] == []
+                assert comp.logo_box is not None
+                x0, y0, x1, y1 = comp.logo_box
+                assert 0 <= x0 and x1 <= small[0] and 0 <= y0 and y1 <= small[1]
+                if place == "top right":                          # beside the title line, not over the readout
+                    readout = comp.readout.get_window_extent(comp.renderer)
+                    assert y0 > small[1] - readout.y1 or x0 > readout.x1
+            finally:
+                comp.close()
+
+
+def test_a_stacked_header_has_the_readout_under_the_title(tmp_path):
+    film = _film_module()
+    for size in [(1080, 1080), (1080, 1920)]:
+        b, films = new(tmp_path, 2, size)
+        comp = film.Composer(b, (size[0] // 2, size[1] // 2), film.load_sources({s: s for s, _ in films}), (0.0, 30.0))
+        comp.draw(10.0)
+        title = next(t for t in comp.fig.texts if t.get_text() == "A title of some length")
+        tb, rb = title.get_window_extent(comp.renderer), comp.readout.get_window_extent(comp.renderer)
+        assert rb.y1 <= tb.y0 and rb.x0 < tb.x0 + 5
+        comp.close()
+
+
+def test_layout_shape_warns_when_only_the_size_was_changed(tmp_path):
+    film = _film_module()
+    wide, films = new(tmp_path, 3, (1920, 1080))
+    wide["size"] = [1080, 1920]
+    comp = film.Composer(board.validate(wide), (540, 960), film.load_sources({s: s for s, _ in films}), (0.0, 30.0))
+    try:
+        comp.draw(10.0)
+        names = [w["name"] for w in film.layout_warnings(comp)]
+        assert "layout_shape" in names
+        text = next(w["text"] for w in film.layout_warnings(comp) if w["name"] == "layout_shape")
+        assert "new STORYBOARD.json --size 1080x1920 -o NEW.json" in text
+    finally:
+        comp.close()
+    stacked, films = new(tmp_path, 3, (1080, 1920))
+    comp = film.Composer(stacked, (540, 960), film.load_sources({s: s for s, _ in films}), (0.0, 30.0))
+    try:
+        assert "layout_shape" not in [w["name"] for w in film.layout_warnings(comp)]
+    finally:
+        comp.close()
+
+
+@pytest.mark.skipif(not ENGINE_OK, reason="engine python not found")
+def test_preview_of_a_portrait_storyboard_and_its_draft(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    from PIL import Image
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("SIMFILM_MIN_FREE_GB", "0")
+    d = src.frames_film(tmp_path, "fr")
+    path = tmp_path / "p.json"
+    assert main.main(["new", str(d), "--size", "portrait", "-o", str(path), "--sync", "t"]) == 0
+    assert json.loads(path.read_text())["size"] == [1080, 1920]
+    sheet = tmp_path / "sheet.png"
+    assert main.main(["preview", str(path), "-o", str(sheet), "--n", "2", "--tile-width", "240"]) == 0
+    with Image.open(sheet) as im:
+        assert im.height > im.width * 0.9               # tall tiles, not 16:9 ones
+    one = tmp_path / "one.png"
+    assert main.main(["preview", str(path), "-o", str(one), "--tile-width", "240", "--at", "10"]) == 0
+    with Image.open(one) as im:
+        assert im.size == (240, 426)
+
+
+@pytest.mark.skipif(not (ENGINE_OK and main.find_tool("ffmpeg") and main.find_tool("ffprobe")),
+                    reason="engine python or ffmpeg missing")
+def test_a_portrait_draft_is_480_by_854_and_a_final_film_keeps_the_size(tmp_path, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("SIMFILM_MIN_FREE_GB", "0")
+    d = src.frames_film(tmp_path, "fr")
+    path = tmp_path / "p.json"
+    assert main.main(["new", str(d), "--size", "portrait", "-o", str(path), "--sync", "t"]) == 0
+    b = json.loads(path.read_text())
+    b["duration_s"] = 1
+    path.write_text(json.dumps(b))
+    out = tmp_path / "draft.mp4"
+    assert main.main(["render", str(path), "--draft", "-o", str(out), "--np", "2"]) == 0
+    probe = subprocess.run([main.find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height", "-of", "json", str(out)], capture_output=True, text=True,
+                           check=True).stdout
+    st = json.loads(probe)["streams"][0]
+    assert (st["width"], st["height"]) == (480, 854)
+
+
+# ── the copy of a storyboard ────────────────────────────────────────────────
+
+def font_bytes(tags=(b"cmap", b"head", b"glyf")):
+    """The table list of a font and nothing else; the kit side reads no more."""
+    import struct
+    head = b"\x00\x01\x00\x00" + struct.pack(">HHHH", len(tags), 0, 0, 0)
+    start = len(head) + 16 * len(tags)
+    return head + b"".join(t + struct.pack(">III", 0, start, 4) for t in tags) + b"\x00" * 4
+
+
+def copy_source(tmp_path):
+    """A wide storyboard with theme, font, logo, a key this version does not know and two fixed rects."""
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    from PIL import Image
+    Image.new("RGBA", (30, 10), (200, 40, 20, 255)).save(tmp_path / "logo.png")
+    (tmp_path / "serif.ttf").write_bytes(font_bytes())
+    (tmp_path / "lab.json").write_text(json.dumps({
+        "colors": {"background": "#fff8ee", "text": "#222222"}, "text_scale": 1.12, "font": "serif.ttf",
+        "logo": {"file": "logo.png", "place": "top right"}}), encoding="utf-8")
+    d = src.frames_film(tmp_path, "fr")
+    p = src.profile_film(tmp_path, "pr")
+    raw = {"version": 1, "size": [1920, 1080], "fps": 30, "duration_s": 20, "title": "Copy me",
+           "theme": "lab.json", "later_key": {"keep": [1, 2]}, "footer": "Foot", "captions": [],
+           "sync": {"quantity": "t", "from": None, "to": None, "segments": []},
+           "panels": [
+               {"id": "a", "kind": "frames", "source": str(d), "rect": [0.01, 0.1, 0.5, 0.8], "label": "Atoms",
+                "extra_panel_key": "stays"},
+               {"id": "b", "kind": "profile", "source": str(p), "rect": [0.52, 0.1, 0.2, 0.8]},
+               {"id": "c", "kind": "curve", "rect": [0.74, 0.1, 0.25, 0.8],
+                "source": str(d), "curve": {"y": "sigma_xx_GPa"}}]}
+    path = tmp_path / "board.json"
+    path.write_text(json.dumps(raw, indent=1), encoding="utf-8")
+    return path, raw
+
+
+def test_the_copy_keeps_every_other_field(tmp_path):
+    path, raw = copy_source(tmp_path)
+    out = tmp_path / "board-portrait.json"
+    assert main.main(["new", str(path), "--size", "portrait", "-o", str(out)]) == 0
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert got["size"] == [1080, 1920]
+    assert got["theme"] == "lab.json" and got["later_key"] == {"keep": [1, 2]}
+    assert got["panels"][0]["extra_panel_key"] == "stays" and got["panels"][0]["label"] == "Atoms"
+    changed = {"size"}
+    assert {k: v for k, v in got.items() if k not in changed | {"panels"}} == \
+        {k: v for k, v in raw.items() if k not in changed | {"panels"}}
+    for old, new_ in zip(raw["panels"], got["panels"]):
+        assert {k: v for k, v in new_.items() if k != "rect"} == {k: v for k, v in old.items() if k != "rect"}
+        assert new_["rect"] != old["rect"]
+    rects = [p["rect"] for p in got["panels"]]
+    assert rects[2][1] > rects[1][1] > rects[0][1]                # three rows in portrait
+    assert json.loads(path.read_text(encoding="utf-8")) == raw    # the input is untouched
+
+
+def test_the_copy_to_wide_and_back_is_a_wide_layout(tmp_path):
+    path, raw = copy_source(tmp_path)
+    out = tmp_path / "again.json"
+    assert main.main(["new", str(path), "--size", "square", "-o", str(out)]) == 0
+    sq = json.loads(out.read_text())
+    back = tmp_path / "wide.json"
+    assert main.main(["new", str(out), "--size", "16:9", "-o", str(back)]) == 0
+    wide = json.loads(back.read_text())
+    assert wide["size"] == [1920, 1080] and sq["size"] == [1080, 1080]
+    tops = [p["rect"][1] for p in wide["panels"]]
+    assert min(tops) == pytest.approx(0.085, abs=0.0006)
+
+
+def test_the_copy_is_refused_without_size_with_more_sources_and_onto_the_input(tmp_path, capsys):
+    path, raw = copy_source(tmp_path)
+    out = tmp_path / "o.json"
+    assert main.main(["new", str(path), "-o", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert "--size" in err and "portrait" in err and not out.exists()
+    other = src.profile_film(tmp_path, "other")
+    assert main.main(["new", str(path), str(other), "--size", "portrait", "-o", str(out)]) == 2
+    assert "one storyboard to copy or a list of sources, not both" in capsys.readouterr().err
+    assert main.main(["new", str(path), "--size", "portrait", "-o", str(path)]) == 1       # needs --force
+    assert json.loads(path.read_text()) == raw
+    assert main.main(["new", str(path), "--size", "portrait", "-o", str(path), "--force"]) == 0
+    got = json.loads(path.read_text())
+    assert got["size"] == [1080, 1920] and got["later_key"] == raw["later_key"] and len(got["panels"]) == 3
+    assert got["panels"][0]["source"] == raw["panels"][0]["source"]
