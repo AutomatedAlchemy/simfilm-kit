@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -148,12 +150,24 @@ def webm_command(ffmpeg: str, src, out) -> list:
             "-tile-columns", "2", "-pix_fmt", "yuv420p", "-an", "-f", "webm", str(out)]
 
 
+def _end_on_sigterm():
+    """Make SIGTERM end the process through SystemExit(143), so that `finally` runs and ffmpeg is
+    stopped. Only the main thread can set a handler. Returns (old handler,) or None."""
+    if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "SIGTERM"):
+        return None
+
+    def end(signum, frame):
+        raise SystemExit(128 + signum)
+
+    return (signal.signal(signal.SIGTERM, end),)
+
+
 def convert(ffmpeg: str, ffprobe: str, src, fmt: str, target) -> dict:
     """Convert the MP4 `src` to `target` ("gif" or "webm") and return the export block.
 
     The palette and the output are written under temporary names in the target's folder. The
     target gets its name only after the checks passed; a target file that was there stays as it
-    was when anything fails. On an error or Ctrl-C both temporary files are deleted. Raises
+    was when anything fails. On an error, Ctrl-C or SIGTERM both temporary files are deleted. Raises
     ExportError. The block holds `check_specs` (checks for result.json); the caller removes them
     before it writes the block anywhere."""
     if fmt not in ("gif", "webm"):
@@ -171,6 +185,7 @@ def convert(ffmpeg: str, ffprobe: str, src, fmt: str, target) -> dict:
             {"crf": WEBM_CRF, "deadline": WEBM_DEADLINE, "cpu_used": WEBM_CPU_USED}
     tag = f".{target.name}.{os.getpid()}"
     palette, part = target.parent / f"{tag}.palette.png", target.parent / f"{tag}.part"
+    previous = _end_on_sigterm()
     try:
         if fmt == "gif":
             first, second = gif_commands(ffmpeg, src, palette, part, size)
@@ -186,6 +201,8 @@ def convert(ffmpeg: str, ffprobe: str, src, fmt: str, target) -> dict:
         nbytes = part.stat().st_size
         os.replace(part, target)
     finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous[0])
         for leftover in (palette, part):
             try:
                 leftover.unlink()

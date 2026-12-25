@@ -340,3 +340,39 @@ def test_ctrl_c_leaves_no_temporary_file(tmp_path, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         formats.convert(main.find_tool("ffmpeg"), main.find_tool("ffprobe"), mp4, "gif", out / "x.gif")
     assert list(out.iterdir()) == []
+
+
+def test_sigterm_leaves_no_temporary_file(tmp_path):
+    """A plain `kill` of a running conversion ends it and deletes both temporary files."""
+    import time
+    if not HAVE_FFMPEG:
+        pytest.skip("ffmpeg not installed")
+    mp4 = tmp_path / "in.mp4"
+    made = subprocess.run([main.find_tool("ffmpeg"), "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                           "testsrc=size=64x48:rate=15:duration=0.5", "-pix_fmt", "yuv420p", str(mp4)])
+    if made.returncode:
+        pytest.skip("ffmpeg cannot encode here")
+    slow = tmp_path / "slow-ffmpeg"                              # writes its output file, then waits
+    slow.write_text('#!/bin/sh\nfor last; do :; done\necho half > "$last"\nexec sleep 30\n')
+    slow.chmod(0o755)
+    out = tmp_path / "o"
+    out.mkdir()
+    (out / "x.gif").write_bytes(b"older")
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import formats; "
+            "formats.convert(sys.argv[2], sys.argv[3], sys.argv[4], 'gif', sys.argv[5])")
+    proc = subprocess.Popen([sys.executable, "-c", code, str(Path(formats.__file__).parent), str(slow),
+                             main.find_tool("ffprobe"), str(mp4), str(out / "x.gif")],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            if any(p.name.startswith(".x.gif.") for p in out.iterdir()):
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("the conversion never started")
+        proc.terminate()
+        assert proc.wait(timeout=20) == 143
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert [p.name for p in out.iterdir()] == ["x.gif"] and (out / "x.gif").read_bytes() == b"older"
