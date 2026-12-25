@@ -101,7 +101,8 @@ only the conversion fails, the MP4 stays and the check `export` fails.
 A finished render needs no new rendering for another format: `{CMD} render RUN -o film.gif`
 (`RUN` is a run name such as `render-3`, `simfilm:last` for the newest render, or a run folder) converts its `film.mp4`,
 starts no run and leaves the run folder as it is. It exits 2 without `-o`, with a folder or
-`.mp4` as `-o`, with `--draft` or `--theme`, and for a run that is not a finished render. An
+`.mp4` as `-o`, with `--draft`, `--theme`, `--detach`, `--np`, `--name` or `--host`, and for a run that
+is not a finished render. An
 argument that is not a run is read as a storyboard path, so a typo says "no such storyboard".
 `preview -o` must end in `.png` (or name an existing folder) and `new -o` in `.json`, with the
 same exit code. A cancelled render continues from its finished 5-second chunks: `{CMD} resume RUN`.
@@ -1300,6 +1301,11 @@ def convert_run(args, run_dir: Path) -> int:
         raise UsageError(f"--draft: {args.storyboard} is rendered already; leave --draft out")
     if args.theme:
         raise UsageError(f"--theme: {args.storyboard} is rendered already; it keeps its look")
+    for flag, given in (("--detach", args.detach), ("--np", args.np is not None),
+                        ("--name", args.name is not None), ("--host", args.host is not None)):
+        if given:
+            raise UsageError(f"{flag}: {args.storyboard} is converted here and at once, so {flag} has "
+                             f"no effect; leave {flag} out")
     try:
         job = simrun.read_job(run_dir)
         status = simrun.read_status(run_dir)

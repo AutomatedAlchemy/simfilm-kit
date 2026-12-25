@@ -130,8 +130,9 @@ needs room, and no phrase is cut without asking.
   in the target's folder and go away on error. The
   target is replaced only after the checks passed. `render RUN -o x.gif` (a run name,
   `simfilm:last` or a run folder) converts the finished run's `film.mp4` without a new run;
-  it exits 2 without `-o`, with a folder or `.mp4`, `--draft`, `--theme`, an unfinished run or
-  a run that is not a render.
+  it exits 2 without `-o`, with a folder or `.mp4`, `--draft`, `--theme`, `--detach`, `--np`,
+  `--name`, `--host` (the conversion runs here and at once), an unfinished run or a run that is
+  not a render.
 - import-video (inline calculation, `video.py`): writes the run folder named by `-o`, not one
   in the runs root. It holds what `simrun.resolve_run` and `find_film_dir` need: `job.json`
   (kit simfilm, calculation `import-video`, the keys of an inline run, `params.video`),

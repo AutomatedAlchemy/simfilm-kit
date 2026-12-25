@@ -207,6 +207,10 @@ def test_the_refusals_of_a_finished_run_exit_2(drafts, tmp_path, monkeypatch, ca
     assert code == 2 and "needs a file name" in err
     code, err = ask(run, "--draft", "-o", str(tmp_path / "x.gif"))
     assert code == 2 and "--draft" in err
+    for flag in ("--detach", "--np 2", "--name other", "--host local"):           # no effect on a conversion
+        code, err = ask(run, *flag.split(), "-o", str(tmp_path / "x.gif"))
+        assert code == 2 and flag.split()[0] + ":" in err and "leave" in err
+        assert not (tmp_path / "x.gif").exists()
     code, err = ask(run, "-o", str(tmp_path / "x.mp4"))
     assert code == 2 and str(drafts["gif_run"] / "film.mp4") in err
     code, err = ask(run, "-o", str(tmp_path / "x.mov"))
