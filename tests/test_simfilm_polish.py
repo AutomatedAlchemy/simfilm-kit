@@ -308,6 +308,15 @@ def test_a_guide_label_in_a_stacked_film_stays_clear_of_a_fixed_legend(tmp_path)
     assert not panel.legend_hides()
 
 
+@pytest.mark.parametrize("size", [(1080, 1080), (1080, 1350)])
+def test_a_guide_label_beside_the_curve_still_leaves_the_end_marker(tmp_path, size):
+    # the place at the end of the guide covers no line, but the marker at the curve's last point
+    comp, panel = _stacked_guides(tmp_path, size, [{"slope": 0.5, "label": "Steigung 1/2", "x_range": [2, 390]}],
+                                  ylim=[2, 150])
+    _, (box,) = _guide_boxes(comp, panel)
+    assert not any(box.overlaps(marker) for _, marker in panel._end_boxes())
+
+
 def test_the_guide_labels_of_a_stacked_film_avoid_each_other_and_the_other_guides(tmp_path):
     guides = [{"slope": 0.5, "label": "Steigung 0.5"}, {"slope": 0.33, "label": "Steigung 0.33"},
               {"slope": 0.25, "label": "Steigung 0.25"}]
@@ -551,6 +560,32 @@ def test_s9_series_differ_in_style_and_log_ticks_are_decades(tmp_path):
 
 
 # ── S10 legend position ─────────────────────────────────────────────────────
+
+def _log_labels(comp, axis):
+    boxes = _film_module()._tick_label_boxes(axis, comp.renderer)
+    ticks = [t for t in axis.get_major_ticks() + axis.get_minor_ticks() if t.label1.get_text()]
+    lo, hi = axis.get_view_interval()
+    return boxes, [round(t.get_loc(), 6) for t in sorted(ticks, key=lambda t: t.get_loc()) if lo <= t.get_loc() <= hi]
+
+
+@pytest.mark.parametrize("size, height, want", [
+    ((1920, 1080), 0.18, [3, 10, 30]),                                  # flat: the labels lay on each other
+    ((1080, 1350), 0.16, [3, 10, 30]),
+    ((1080, 1080), 0.3, [4, 6, 10, 20, 40, 60]),
+    ((1920, 1080), 0.7, [3, 4, 6, 10, 20, 30, 40, 60])])                # room for all: as matplotlib draws it
+def test_the_labels_of_a_flat_log_axis_do_not_lie_on_each_other(tmp_path, size, height, want):
+    comp, panel = _stacked_guides(tmp_path, size, [], rect=(0.05, 0.2, 0.9, height))
+    boxes, values = _log_labels(comp, panel.ax.yaxis)
+    assert values == want
+    assert not any(a.overlaps(b) for a, b in zip(boxes, boxes[1:]))
+
+
+def test_a_log_axis_keeps_at_least_two_labels(tmp_path):
+    # 38 to 75: no power of ten in the range, so leaving out every small label would leave none
+    comp, panel = _stacked_guides(tmp_path, (1920, 1080), [], rect=(0.05, 0.3, 0.9, 0.12), ylim=[38, 75])
+    _, values = _log_labels(comp, panel.ax.yaxis)
+    assert len(values) >= 2 and set(values) <= {40, 60}
+
 
 def _step_curves(root, name, dense_start=False):
     folder = coarsening_film(root, name)

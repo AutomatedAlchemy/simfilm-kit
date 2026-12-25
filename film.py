@@ -215,6 +215,54 @@ class CommaFormatter(Formatter):
         return self.base.get_offset().replace(".", ",")
 
 
+class SomeLogLabels(Formatter):
+    """Wraps the formatter of the small ticks of a log axis. Only the ticks at the given multiples
+    of a power of ten keep their label."""
+
+    def __init__(self, base, multiples):
+        self.base, self.multiples = base, multiples
+
+    def set_axis(self, axis):
+        super().set_axis(axis)
+        self.base.set_axis(axis)
+
+    def set_locs(self, locs):
+        self.base.set_locs(locs)
+
+    def __call__(self, x, pos=None):
+        multiple = round(x / 10.0 ** math.floor(math.log10(x) + 1e-9)) if x > 0 else 0
+        return self.base(x, pos) if multiple in self.multiples else ""
+
+
+def _tick_label_boxes(axis, renderer) -> list:
+    """The boxes of the tick labels an axis draws, in the order along the axis."""
+    axis.axes.get_tightbbox(renderer)                   # puts the labels in their places
+    lo, hi = sorted(axis.get_view_interval())
+    ticks = [t for t in axis.get_major_ticks() + axis.get_minor_ticks()
+             if lo <= t.get_loc() <= hi and t.label1.get_visible() and t.label1.get_text()]
+    return [t.label1.get_window_extent(renderer) for t in sorted(ticks, key=lambda t: t.get_loc())]
+
+
+def thin_log_labels(axis, renderer) -> None:
+    """Leaves out labels between the powers of ten when labels of a log axis lie on each other.
+    At least two labels stay. An axis whose labels are clear is not changed."""
+    def collide(boxes) -> bool:
+        return any(a.overlaps(b) for a, b in zip(boxes, boxes[1:]))
+
+    if not collide(_tick_label_boxes(axis, renderer)):
+        return
+    base = axis.get_minor_formatter()
+    for multiples in ((2, 4, 6, 8), (3,), ()):
+        before = axis.get_minor_formatter()
+        axis.set_minor_formatter(SomeLogLabels(base, multiples))
+        boxes = _tick_label_boxes(axis, renderer)
+        if len(boxes) < 2:
+            axis.set_minor_formatter(before)
+            return
+        if not collide(boxes):
+            return
+
+
 def german_ticks(ax, axes=("x", "y")) -> None:
     for name in axes:
         axis = ax.xaxis if name == "x" else ax.yaxis
@@ -808,6 +856,9 @@ class CurvePanel(Panel):
         self.legend = None
         if len(self.series) > 1:
             self._legend(fig, cfg.get("legend_loc") or "best")
+        for log, axis in ((self.logx, self.ax.xaxis), (self.logy, self.ax.yaxis)):
+            if log:
+                thin_log_labels(axis, self.comp.renderer)
 
     def _snapshot_panel(self, source: str, cut: str, cfg: dict):
         """The image panel that shows this source on the same sync column, when the
@@ -889,7 +940,7 @@ class CurvePanel(Panel):
             slope = rec["slope"]
             curves = [(c["x"], c["y"]) for c in self.series]
             curves += [(r["xg"], r["yg"]) for r in self._guide_lines] if stacked else [(xg, yg)]
-            avoid = ([legend_box] if legend_box is not None else []) + placed if stacked else []
+            avoid = markers + ([legend_box] if legend_box is not None else []) + placed if stacked else []
 
             def place(k, anchor, dx, dy, va, ha):
                 text = self.ax.annotate(label, anchor, xytext=(dx, dy), textcoords="offset points",
@@ -908,8 +959,6 @@ class CurvePanel(Panel):
                        for k, (dy, va, ha) in enumerate(places)]
             options.sort(key=lambda o: (o[0], o[1]))
             if stacked and options[0][0] > 0:
-                options = [(cost + MARKER_COVERED * sum(box.overlaps(b) for b in markers), k, text, box)
-                           for cost, k, text, box in options]
                 k = len(places)
                 # centred, or starting at the anchor, first; then ending at it, and the other
                 # alignments after them, so that the order of the older places stays as it was
@@ -927,9 +976,7 @@ class CurvePanel(Panel):
                         for ha in (("center", "right") if frac == 0 else ("left", "right")):
                             extra.append((anchor, dy, va, ha))
                 for anchor, dy, va, ha in extra:
-                    cost, _, text, box = place(k, anchor, {"left": 4, "right": -4}.get(ha, 0), dy, va, ha)
-                    options.append((cost + MARKER_COVERED * sum(box.overlaps(b) for b in markers),
-                                    k, text, box))
+                    options.append(place(k, anchor, {"left": 4, "right": -4}.get(ha, 0), dy, va, ha))
                     k += 1
                 options.sort(key=lambda o: (o[0], o[1]))
             for _, _, text, _ in options[1:]:

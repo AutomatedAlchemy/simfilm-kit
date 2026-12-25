@@ -38,11 +38,14 @@ This list covers the whole kit, not only the themes.
   `layout_shape` names the copy command when they are still the places of a wide film.
 - `--draft` keeps the shape of the film. The short side becomes 480. A 1920 x 1080 film still gives
   854 x 480.
-- A wide film (1920 x 1080, 1280 x 720) keeps its pixels.
+- When the numbers on a logarithmic axis lie on each other, as in a flat plot, some of the numbers between
+  the powers of ten are left out. The small ticks stay. This also changes such an axis in a wide film.
+- Apart from that axis, a wide film (1920 x 1080, 1280 x 720) keeps its pixels.
 - Dark pictures in a light film give the warning `frames_dark_ID`.
 - A note whose drawn text leaves its rect gives the warning `text_outside_ID`. This happens for
   example with a wide font, many capital letters, a long note in a wide film or a small rect set by
-  hand. The pixels of a film do not change. `render --draft` measures the warning at the size of
+  hand. `new` sizes a note for the width of DejaVu Sans; a wider font, such as a monospaced one, can need
+  a higher rect. The pixels of a film do not change. `render --draft` measures the warning at the size of
   the storyboard, as `preview` does, because the glyph widths of a 480 px draft are rounded up.
 - The atom pictures of `simfilm-kit demo` have the background of the dark theme.
 
