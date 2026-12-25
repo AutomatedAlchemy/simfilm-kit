@@ -235,14 +235,16 @@ In `curve` (first series), in each entry of `curve.series`, and `color` and `wid
 | Key | Rule |
 |---|---|
 | `file` | PNG or JPEG, checked by its first bytes. A transparent PNG is blended. SVG and PDF are refused: export it as a PNG at least 200 px high |
-| `place` | `top right` (default, 5 % of the frame height) or `bottom right` (3 %) |
+| `place` | `top right` (default, 5 % of the frame height; of the short side in a stacked film) or `bottom right` (3 %) |
 | `plate` | a colour for a rectangle behind the logo, 0.06 in wider on each side. Default none (`null`) |
 
 - The logo is at most 0.2 of the frame width wide. A wider logo is scaled down. It is resized once with
   Pillow and drawn behind the panels.
-- `top right` moves the readout left by the logo's width plus 0.2 in and shortens the title.
+- `top right` moves the readout left by the logo's width plus 0.2 in and shortens the title (wide film).
   `bottom right` shortens the footer by the same amount and the captions by twice that, because they
   are centred. Nothing overlaps, also with overlong texts.
+- In a square, 4:5 or portrait film the height of the logo is 5 % (3 %) of the short side. A `top right`
+  logo sits level with the title and shortens only the title; the readout is on its own line below it.
 - A dark logo disappears on `dark`: #003c78 has a contrast of 1.6 there and 11.0 on white. Give it a
   `plate` or use a logo with light colours. `logo_contrast` warns about it.
 - The logo in the picture above is invented ("LAB X"), made by `docs/make_theme_sources.py`.

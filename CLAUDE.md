@@ -85,14 +85,31 @@ simrun repository (`docs/common.md` only links to it).
 - Frame choice: the last snapshot with sync value <= τ; `interpolate` (default true) blends.
 - Ranges: data plus 5 % (multiplicative on log axes), set once at build time. Field colour
   range: storyboard, meta.json, data. Axis labels: meta.json `columns`, else a unit suffix.
-- Layout: the figure is always 10.8 in high, dpi = height / 10.8, so draft and final share
-  one layout. `new` keeps the top 8.5 % for title and τ readout and the bottom 8 % for
-  captions and footer; it fits image rects to the aspect (one row if each curve keeps 30 %
-  of the width, else images above curves). The title shrinks to 20 pt beside the widest
-  readout, then is cut. Captions: one line at 22 pt, else two lines, shrinking to 16 pt,
-  then cut; the footer shrinks to 11 pt, then is cut (measured once at build time).
-  Panels in one row get one label band (`extra_top`). Guides (lw 1.2, darker shade, gaps
-  9.6 pt) are clipped to the axis limits; labels take the end side covering fewest curves.
+- Layout: the short side of the figure is always 10.8 in and dpi = short side / 10.8
+  (`board.fig_geometry`), so draft and final share one layout. A wide film (width / height >=
+  1.25) is 10.8 in high; its pixels are the same as before square and portrait existed. `new`
+  keeps the top 8.5 % for title and τ readout and the bottom 8 % for captions and footer; it
+  fits image rects to the aspect (one row if each curve keeps 30 % of the width, else images
+  above curves). The title shrinks to 20 pt beside the widest readout, then is cut. Captions: one
+  line at 22 pt, else two lines, shrinking to 16 pt, then cut; the footer shrinks to 11 pt, then is
+  cut (measured once at build time). Panels in one row get one label band (`extra_top`). Guides
+  (lw 1.2, darker shade, gaps 9.6 pt) are clipped to the axis limits; labels take the end side
+  covering fewest curves.
+- Sizes: `board.SIZE_NAMES` (wide, 16:9, square, 1:1, 4:5, portrait, 9:16), `parse_size` for names
+  and `WxH` (even, 64 to 7680). A string `size` in a storyboard is replaced by its pixels in
+  `validate`. `draft_size`: short side 480, the long side by the rounding rule (405 gives 406).
+- Stacked shapes (width / height < 1.25: square, 4:5, portrait): two-line header (title over the
+  full width, readout under it on the left, a top-right logo level with the title), 1.25 in
+  of room at the bottom (`BOTTOM_IN`, times the theme's margin factor), logo height from the short
+  side. `board.stack_layout` places the panels: images on top in source order, curves, profiles and
+  text below; 1 or 2 columns for each group; the arrangement with the largest smallest image wins,
+  then the larger curves, then fewer columns. A curve is at least 3.4 in high, an image at least
+  2 in, else `new` raises "too many panels for this size" (exit 2). An image cell shrinks to
+  the drawn image (as `fit_rect` does for a wide film) and sits centred in its cell. The colour bar
+  goes below a field when `image_geometry` gives an image 5 % larger (the rule of FieldPanel).
+- `new BOARD.json --size S -o OUT.json` (copy): reads the raw JSON, resolves the image sources only for
+  their aspect, writes `size` and the `rect` of every panel and nothing else. `layout_shape` warns
+  when a stacked board still has its panels where `fit_layout` puts them (top 0.085, bottom 0.92).
 - Render: the parent builds one composer for the layout warnings; each pool worker (spawn, not fork, because forked workers broke matplotlib 3.11 text rendering) builds its own; raw RGB into `libx264 -crf
   18 -pix_fmt yuv420p` in 5 s chunks (`SIMFILM_CHUNK_S`), up to `--np` workers, joined with
   `concat -c copy`. Resume keeps chunks with `.mp4` and matching `.json` note.
@@ -136,7 +153,8 @@ simrun repository (`docs/common.md` only links to it).
   `footer_cut`, `glyph_missing` (matplotlib's missing-glyph warnings during the build),
   `guide_hidden_ID_I`, `legend_covers_ID`, `caption_covers_N_ID`. The look adds six:
   `theme_contrast_KEY`, `theme_series_contrast_ID_N`, `theme_reference_contrast_ID`,
-  `logo_contrast`, `frames_white_ID`, `frames_dark_ID`.
+  `logo_contrast`, `frames_white_ID`, `frames_dark_ID`. `layout_shape` (stacked size, wide panel
+  places) comes with the size.
 - import-video: `frames`, `files_ok`, `t_first`, `t_last` (within half a capture frame),
   `width`, `height`.
 - preview: `tiles`. export-manim: `keys_match`, `u_min`, `u_max`, `t_slow_order`.
