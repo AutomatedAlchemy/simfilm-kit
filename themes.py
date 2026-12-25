@@ -594,9 +594,13 @@ def _builtin_layer(name: str) -> dict:
 
 
 def _own_files() -> list:
-    d = folder()
+    def usable(path) -> bool:
+        try:
+            return _is_file(path)
+        except OSError:                 # one bad entry does not hide the other themes
+            return False
     try:
-        return sorted(p for p in d.glob("*.json") if _is_file(p))
+        return sorted(p for p in folder().glob("*.json") if usable(p))
     except OSError:
         return []
 

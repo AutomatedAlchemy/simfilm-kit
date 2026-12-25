@@ -329,6 +329,12 @@ def test_a_file_in_a_closed_folder_is_an_error_message_and_the_theme_is_still_li
         closed.chmod(0o700)
 
 
+def test_a_broken_link_in_the_theme_folder_does_not_hide_the_other_themes(folder):
+    write(folder / "plain.json", {"colors": {"background": "#ffffff"}})
+    (folder / "loop.json").symlink_to(folder / "loop.json")
+    assert [t["name"] for t in themes.list_themes()] == [*themes.BUILTIN, "plain"]
+
+
 def test_a_theme_folder_that_cannot_be_entered_stops_only_the_own_themes(folder):
     write(folder / "plain.json", {"colors": {"background": "#ffffff"}})
     folder.chmod(0)
