@@ -67,8 +67,8 @@ a little smaller than the MP4 (7 to 13 % in three test films). For a GIF with ot
 | `4:5` | 1080 x 1350 | 480 x 600 |
 | `portrait` or `9:16` | 1080 x 1920 | 480 x 854 |
 
-`new SOURCE ... --size square` starts a new storyboard in that shape. `new board.json --size square -o
-board-square.json` copies a finished one: only `size` and the places of the panels change. If the
+`new SOURCE ... --size square` starts a new storyboard in that shape. `new board.json --size 4:5 -o
+board-4x5.json` copies a finished one: only `size` and the places of the panels change. If the
 images would get too small, `new` stops and says so. The five panels above fit into `4:5` and
 `portrait`, but not into `square`.
 

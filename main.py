@@ -74,7 +74,7 @@ once. Render, preview, export-manim and demo each write a run folder in
 {CMD} render demo-board.json -o demo.gif                 # renders, then also writes the GIF (720 px box, 12 fps)
 {CMD} render simfilm:last -o demo.webm                   # a finished render: no new rendering, only the WebM
 {CMD} new simfilm:last/tensile --size portrait -o phone.json --sync t   # 1080 x 1920; also square, 4:5, WIDTHxHEIGHT
-{CMD} new demo-board.json --size square -o demo-square.json   # the same storyboard on another size, new panel places
+{CMD} new demo-board.json --size 4:5 -o demo-4x5.json   # the same storyboard on another size, new panel places; its five panels do not fit into square
 {CMD} export-manim simfilm:last/coarsening -o manim-data  # manim-data/coarsening.npz for manim-kit's sim template
 {CMD} runs                                      # run folders; also status, wait, cancel, resume, collect
 ```
