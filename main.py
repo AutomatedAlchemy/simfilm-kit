@@ -71,6 +71,8 @@ once. Render, preview, export-manim and demo each write a run folder in
 {CMD} preview demo-board.json -o demo-sheet.png --n 12   # contact sheet: 12 equally spaced moments
 {CMD} render demo-board.json --draft -o demo-draft.mp4   # 854 x 480, 15 fps
 {CMD} render demo-board.json -o demo.mp4                 # 1920 x 1080, 30 fps, libx264 -crf 18
+{CMD} render demo-board.json -o demo.gif                 # renders, then also writes the GIF (720 px box, 12 fps)
+{CMD} render simfilm:last -o demo.webm                   # a finished render: no new rendering, only the WebM
 {CMD} export-manim simfilm:last/coarsening -o manim-data  # manim-data/coarsening.npz for manim-kit's sim template
 {CMD} runs                                      # run folders; also status, wait, cancel, resume, collect
 ```
@@ -82,15 +84,24 @@ folder simfilm takes the `film_dir` output of its result.json, else `film/`, els
 film folder below it. Sources are read in place and recorded as
 parents with the sha256 of their frames.csv; a render refuses a source that changed.
 
-`render` takes `--draft`, `-o OUT.mp4`, `--np N` (parallel workers, default up to 4),
+`render` takes `--draft`, `-o OUT`, `--np N` (parallel workers, default up to 4),
 `--name`, `--detach` (then `{CMD} wait RUN && {CMD} collect RUN`) and `--json`. The MP4 is
-always `film.mp4` in the render's run folder; `-o` writes a copy of it there as well. `-o`
-must end in `.mp4` (any case) or name an existing folder (the file then gets the name of the
-run), else render exits 2 before it starts. For a GIF make the MP4
-first and convert it: `ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" film.gif`.
+always `film.mp4` in the render's run folder. `-o` ends in `.mp4` (any case), `.gif` or `.webm`,
+or names an existing folder (an MP4 named after the run), else render exits 2 before it
+starts. `.mp4` writes a copy of `film.mp4`. `.gif` and `.webm` are made from it after the
+render and also stay in the run folder (`film.gif`, `film.webm`). A GIF fits a box of 720 x
+720 pixels (never enlarged, a portrait film becomes 406 x 720), 12 fps, 128 colours, no dither,
+endless loop. A WebM is VP9 at full size and frame rate; it is only about 12 % smaller than the
+MP4 and needs `libvpx-vp9` in ffmpeg (`doctor` says whether it is there; without it a `.webm`
+exits 2). The GIF check `gif_bytes` warns above 10 MB: render a shorter film or use the MP4. If
+only the conversion fails, the MP4 stays and the check `export` fails.
+A finished render needs no new rendering for another format: `{CMD} render RUN -o film.gif`
+(`RUN` is a run name such as `render-3`, `simfilm:last` for the newest render, or a run folder) converts its `film.mp4`,
+starts no run and leaves the run folder as it is. It exits 2 without `-o`, with a folder or
+`.mp4` as `-o`, with `--draft` or `--theme`, and for a run that is not a finished render. An
+argument that is not a run is read as a storyboard path, so a typo says "no such storyboard".
 `preview -o` must end in `.png` (or name an existing folder) and `new -o` in `.json`, with the
-same exit code. A
-cancelled render continues from its finished 5-second chunks: `{CMD} resume RUN`.
+same exit code. A cancelled render continues from its finished 5-second chunks: `{CMD} resume RUN`.
 
 `preview` draws its tiles from the storyboard and the sources with the same code that
 `render` uses, at the tile size; it does not read an MP4. A storyboard change shows in the
@@ -110,7 +121,7 @@ footer is cut (`footer_cut`); a character is not in the font DejaVu Sans and sho
 empty box (`glyph_missing`, names the character); a guide lies wholly outside the axis
 limits and is not drawn (`guide_hidden_ID_I`); the legend covers the end marker of a curve
 or a guide label (`legend_covers_ID`; set `legend_loc`); a caption covers an axis label
-(`caption_covers_N_ID`; move the panels up). The look adds five more, see Look.
+(`caption_covers_N_ID`; move the panels up). The look adds six more, see Look.
 
 Captions and the footer are measured before drawing. In a 16:9 film (any size) a caption
 line at 22 pt holds about 116 characters of German text. A longer caption is wrapped to
@@ -164,7 +175,10 @@ In the storyboard: `"theme": "dark"`, `"theme": "lab.json"` or a list
   (`theme_contrast_KEY`), a curve drawn with a contrast below 3 against the plot
   (`theme_series_contrast_ID_N`), a reference line with a contrast below 3
   (`theme_reference_contrast_ID`), a logo that melts into its ground (`logo_contrast`), white
-  pictures in a dark film (`frames_white_ID`; add `--theme light`).
+  pictures in a dark film (`frames_white_ID`; add `--theme light`), dark pictures in a light film
+  (`frames_dark_ID`: they show as a dark box; add `--theme dark`, or draw them white with
+  `--background white` in the kit that made them). It reads `background` in the film's meta.json,
+  else the edge of the first picture.
 - The old six curve colours come back with `"theme": {{"series_colors": ["#1f6fd1", "#d1495b",
   "#2a9d5c", "#e08e0b", "#7b4fc4", "#00838f"]}}`. Details and all values: `docs/themes.md`.
 
@@ -423,6 +437,9 @@ def _post_collect(run_dir, job, result):
     """Copy the output to the path the user named with -o."""
     target = (job.get("params") or {}).get("copy_to")
     role = {"render": "video", "preview": "sheet", "export-manim": "npz"}.get(job.get("calculation"))
+    fmt = (((job.get("params") or {}).get("export") or {}).get("format"))
+    if job.get("calculation") == "render" and fmt in ("gif", "webm"):
+        role = fmt           # a failed conversion has no such output: nothing is copied
     if not target or not role or role not in (result.get("outputs") or {}):
         return None
     src = Path(run_dir) / result["outputs"][role]
@@ -476,14 +493,13 @@ def check_target(value, kind: str):
     return str(dest)
 
 
-GIF_COMMAND = ('ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];'
-               '[a]palettegen[p];[b][p]paletteuse" film.gif')
-# command -> (required ending, what the command writes, hint for another format)
+# command -> (allowed endings, what the command writes, hint for another format)
 OUTPUT_ENDINGS = {
-    "render": (".mp4", "an MP4", f"For a GIF, render to film.mp4 and run: {GIF_COMMAND}"),
-    "preview": (".png", "a PNG", "For another image format, convert the PNG, for example: "
-                                 "ffmpeg -i sheet.png sheet.jpg"),
-    "new": (".json", "a JSON storyboard", ""),
+    "render": ((".mp4", ".gif", ".webm"), "an MP4, a GIF or a WebM",
+               "An existing folder gets an MP4; a GIF or WebM needs a file name."),
+    "preview": ((".png",), "a PNG", "For another image format, convert the PNG, for example: "
+                                    "ffmpeg -i sheet.png sheet.jpg"),
+    "new": ((".json",), "a JSON storyboard", ""),
 }
 
 
@@ -495,11 +511,12 @@ def output_ending_problem(command, value):
     rule = OUTPUT_ENDINGS.get(command)
     if not rule or not value:
         return None
-    ending, what, hint = rule
+    endings, what, hint = rule
     path = Path(value).expanduser()
-    if path.is_dir() or path.name.lower().endswith(ending):
+    if path.is_dir() or path.name.lower().endswith(endings):
         return None
-    return f"-o {value}: {command} writes {what}, so the name must end in {ending}. {hint}".rstrip()
+    names = endings[0] if len(endings) == 1 else ", ".join(endings[:-1]) + " or " + endings[-1]
+    return f"-o {value}: {command} writes {what}, so the name must end in {names}. {hint}".rstrip()
 
 
 KIT = simrun.Kit(
@@ -513,12 +530,19 @@ KIT = simrun.Kit(
 )
 simrun.load_package(KIT)
 from simfilm import board  # noqa: E402
+from simfilm import formats  # noqa: E402
 from simfilm import themes  # noqa: E402
 from simfilm import video  # noqa: E402
 
 BoardError = board.BoardError
+
+
+class UsageError(BoardError):
+    """A command line that cannot work as typed; the command ends with exit code 2."""
+
+
 DETACH_HELP = f"start in the background; then {CMD} wait RUN && {CMD} collect RUN"
-WORKER_FILES = ("worker.py", "board.py", "film.py", "themes.py", "demo.py")
+WORKER_FILES = ("worker.py", "board.py", "film.py", "formats.py", "themes.py", "demo.py")
 
 
 # ── sources ─────────────────────────────────────────────────────────────────
@@ -736,6 +760,7 @@ def prepare_render(run_dir, params, host, np):
 
 
 def collect_render(run_dir, job):
+    run_dir = Path(run_dir)
     data = simrun.read_json(run_dir / "render.json")
     s = data["settings"]
     pr = data.get("probe") or {}
@@ -751,13 +776,32 @@ def collect_render(run_dir, job):
         simrun.check("sources_complete", data.get("panels_found", 0) / max(data.get("panels", 1), 1),
                      lo=1.0, hi=1.0, note=f"{data.get('panels_found')} of {data.get('panels')} panels"),
     ] + warning_checks(data)
-    return {"outputs": {"video": "film.mp4", "storyboard": job["params"]["storyboard"]},
-            "render": {k: data.get(k) for k in ("frames_written", "render_seconds", "workers",
-                                                "compose_seconds_per_frame", "chunks", "chunks_resumed",
-                                                "tau_from", "tau_to")},
-            "video": {"size": s["size"], "fps": fps, "duration_s": dur, "draft": s["draft"],
-                      "theme": _theme_names(job)[0]},
-            "checks": checks}
+    outputs = {"video": "film.mp4", "storyboard": job["params"]["storyboard"]}
+    out = {"outputs": outputs,
+           "render": {k: data.get(k) for k in ("frames_written", "render_seconds", "workers",
+                                               "compose_seconds_per_frame", "chunks", "chunks_resumed",
+                                               "tau_from", "tau_to")},
+           "video": {"size": s["size"], "fps": fps, "duration_s": dur, "draft": s["draft"],
+                     "theme": _theme_names(job)[0]},
+           "checks": checks}
+    block = data.get("export")
+    if block:
+        fmt = block["format"]
+        if block.get("error"):
+            checks.append(simrun.check("export", 0, lo=1, hi=1, note=(
+                f"film.{fmt} was not made: {block['error']}. film.mp4 is kept. Make it again with: "
+                f"{CMD} render {run_dir.name} -o film.{fmt}")))
+        else:
+            block = dict(block)
+            specs = block.pop("check_specs", [])
+            outputs[fmt] = block["file"]
+            out["export"] = block
+            checks.extend(simrun.check(**spec) for spec in specs)
+            if fmt == "gif":
+                checks.append(simrun.check("gif_bytes", block["bytes"], "B", warn_hi=formats.GIF_WARN_BYTES,
+                                           note="above 10 MB a GIF is too large for most README pages; render a "
+                                                "shorter film or use the MP4"))
+    return out
 
 
 def _theme_names(job) -> list:
@@ -772,9 +816,19 @@ def format_render(result):
              f"{v.get('size', ['?', '?'])[1]}, {v.get('fps')} fps, {v.get('duration_s')} s, "
              f"{r.get('frames_written')} frames, rendered in {r.get('render_seconds')} s "
              f"with {r.get('workers')} worker(s))"]
+    block = result.get("export")
+    if block:
+        lines.append(f"{block['format']}: {Path(result['run_dir']) / block['file']} ({_export_text(block)})")
     if result.get("copied_to"):
         lines.append(f"copied to: {result['copied_to']}")
+    lines.append(f"another format from this film, without rendering again: "
+                 f"{CMD} render {result['run']} -o film.gif (or film.webm)")
     return "\n".join(lines + format_warnings(result))
+
+
+def _export_text(block: dict) -> str:
+    return (f"{block['size'][0]}x{block['size'][1]}, {block['fps']:g} fps, {block['frames']} frames, "
+            f"{block['bytes'] / 1e6:.2f} MB, made in {block['seconds']} s")
 
 
 def prepare_preview(run_dir, params, host, np):
@@ -1033,8 +1087,113 @@ def cmd_new(args) -> int:
     return 0
 
 
-def cmd_render(args) -> int:
+RUN_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*$")
+RUN_ADDRESS_RE = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9._-]*):([A-Za-z0-9_][A-Za-z0-9._-]*)$")
+
+
+def _need_vp9(ffmpeg: str) -> None:
+    if not formats.has_encoder(ffmpeg, formats.VP9_ENCODER):
+        raise UsageError(f"-o: a .webm needs the encoder {formats.VP9_ENCODER}, and this ffmpeg ({ffmpeg}) "
+                         f"has none. Install an ffmpeg with it, or use .mp4 or .gif")
+
+
+def _output_format(value) -> str:
+    """"mp4", "gif" or "webm" for the -o of render. A folder, or no -o, gives "mp4"."""
+    if not value or Path(value).expanduser().is_dir():
+        return "mp4"
+    return formats.format_of(value) or "mp4"
+
+
+def find_run_argument(spec: str):
+    """The run folder when the argument of `render` names a finished run, else None.
+
+    A run is a run name (`render-3`, a folder of the runs root), a run address (`simfilm:last`,
+    `simfilm:render-3`) or a folder with a result.json. Anything else is a storyboard path, so a
+    typo still gives "no such storyboard". `simfilm:last` is the newest finished render."""
+    spec = str(spec)
+    path = Path(spec).expanduser()
+    if path.is_file():
+        return None
+    if path.is_dir():
+        return path.resolve() if (path / simrun.RESULT_FILE).is_file() else None
+    root = KIT.runs_root()
+    m = RUN_ADDRESS_RE.match(spec)
+    if m:
+        if m.group(2) == "last" and m.group(1) == KIT.name:
+            rows = [r for r in simrun.list_runs(root=root) if r.get("kit") == KIT.name
+                    and r.get("calculation") == "render" and r.get("state") == "done" and r.get("collected")]
+            if not rows:
+                raise UsageError(f"{spec}: there is no finished render run in {root}")
+            return Path(rows[-1]["run_dir"])
+        try:
+            return simrun.resolve_run(spec, KIT, allow_failed=True)[1]
+        except simrun.SimrunError as exc:
+            raise UsageError(str(exc)) from None
+    if RUN_NAME_RE.match(spec) and (root / spec / simrun.JOB_FILE).is_file():
+        return (root / spec).resolve()
+    return None
+
+
+def convert_run(args, run_dir: Path) -> int:
+    """`render RUN -o film.gif`: convert the MP4 of a finished render. No new run, the run folder
+    stays as it is."""
+    out = args.output
+    if not out:
+        raise UsageError(f"{args.storyboard} is a finished run. To make a GIF or WebM of its film give "
+                         f"-o FILE.gif or -o FILE.webm; it is not rendered again")
+    if args.draft:
+        raise UsageError(f"--draft: {args.storyboard} is rendered already; leave --draft out")
+    if args.theme:
+        raise UsageError(f"--theme: {args.storyboard} is rendered already; it keeps its look")
+    try:
+        job = simrun.read_job(run_dir)
+        status = simrun.read_status(run_dir)
+        result = simrun.read_json(run_dir / simrun.RESULT_FILE) if (run_dir / simrun.RESULT_FILE).is_file() else None
+    except (simrun.SimrunError, ValueError, OSError) as exc:
+        raise UsageError(f"{run_dir}: cannot read the run: {exc}") from None
+    if job.get("kit") != KIT.name or job.get("calculation") != "render":
+        raise UsageError(f"{run_dir.name} is a {job.get('calculation') or 'unknown'} run, not a render run; "
+                         f"only a render has a film.mp4")
+    if status["state"] != "done" or not isinstance(result, dict):
+        raise UsageError(f"{run_dir.name} is not finished (STATUS: {status['state']}). Finish it first: "
+                         f"{CMD} resume {run_dir.name}, or {CMD} collect {run_dir.name}")
+    mp4 = run_dir / "film.mp4"
+    if not mp4.is_file():
+        raise UsageError(f"{run_dir.name} has no film.mp4")
+    target = Path(out).expanduser()
+    fmt = formats.format_of(target) if not target.is_dir() else None
+    if fmt == "mp4":
+        raise UsageError(f"-o {out}: {run_dir.name} has its MP4 already: {mp4}")
+    if fmt is None:
+        raise UsageError(f"-o {out}: a GIF or WebM needs a file name ending in .gif or .webm, not a folder")
     ffmpeg, ffprobe = _need_ffmpeg()
+    if fmt == "webm":
+        _need_vp9(ffmpeg)
+    dest = Path(check_target(out, "file"))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        block = formats.convert(ffmpeg, ffprobe, mp4, fmt, dest)
+    except formats.ExportError as exc:
+        raise BoardError(f"{out}: {exc}. {mp4} is unchanged"
+                         + (f", and so is the older {dest.name}" if dest.exists() else "")) from None
+    block.pop("check_specs", None)
+    if args.json:
+        print(json.dumps({"run": run_dir.name, "export": {**block, "file": str(dest)}}, indent=1))
+        return 0
+    print(f"{fmt}: {dest} ({_export_text(block)}) from {run_dir.name}")
+    if fmt == "gif" and block["bytes"] > formats.GIF_WARN_BYTES:
+        print("warning: the GIF is too large for most README pages; render a shorter film or use the MP4")
+    return 0
+
+
+def cmd_render(args) -> int:
+    run_dir = find_run_argument(args.storyboard)
+    if run_dir is not None:
+        return convert_run(args, run_dir)
+    ffmpeg, ffprobe = _need_ffmpeg()
+    fmt = _output_format(args.output)
+    if fmt == "webm":
+        _need_vp9(ffmpeg)
     copy_to = check_target(args.output, "file")
     b, sources, rng = load_storyboard(args.storyboard)
     chosen = resolve_themes(b, args.storyboard, [args.theme] if args.theme else None)
@@ -1046,6 +1205,8 @@ def cmd_render(args) -> int:
               "warnings": rng.pop("sparse"),
               "sources": _source_params(sources), "tau": rng, "ffmpeg": ffmpeg, "ffprobe": ffprobe,
               "chunk_s": chunk_seconds(), "copy_to": copy_to, "_sources": sources, "_themes": chosen}
+    if fmt != "mp4":
+        params["export"] = {"format": fmt}
     for rec in sources.values():
         rec.pop("film", None)
     result = simrun.run_calculation(KIT, "render", params, args)
@@ -1292,7 +1453,7 @@ def cmd_setup_venv(args) -> int:
 def cmd_doctor(args) -> int:
     report = {}
     ffmpeg, ffprobe = find_tool("ffmpeg"), find_tool("ffprobe")
-    report["ffmpeg"] = {"path": ffmpeg, "version": None, "libx264": False}
+    report["ffmpeg"] = {"path": ffmpeg, "version": None, "libx264": False, "libvpx_vp9": False}
     if ffmpeg:
         try:
             ver = subprocess.run([ffmpeg, "-hide_banner", "-version"], capture_output=True, text=True,
@@ -1300,7 +1461,8 @@ def cmd_doctor(args) -> int:
             enc = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True,
                                  timeout=30).stdout
             report["ffmpeg"].update(version=ver[0] if ver else None,
-                                    libx264=bool(re.search(r"\blibx264\b", enc)))
+                                    libx264=bool(re.search(r"\blibx264\b", enc)),
+                                    libvpx_vp9=bool(re.search(rf"\b{formats.VP9_ENCODER}\b", enc)))
         except (OSError, subprocess.TimeoutExpired) as exc:
             report["ffmpeg"]["error"] = str(exc)
     report["ffprobe"] = {"path": ffprobe}
@@ -1322,6 +1484,7 @@ def cmd_doctor(args) -> int:
     print(f"ffmpeg:   {f['path'] or 'missing (sudo apt install ffmpeg)'}"
           + (f", {f['version']}" if f.get("version") else ""))
     print(f"libx264:  {'yes' if f['libx264'] else 'NO - render needs the libx264 encoder'}")
+    print(f"{formats.VP9_ENCODER}: {'yes' if f['libvpx_vp9'] else 'no (optional: only -o film.webm needs it)'}")
     print(f"ffprobe:  {ffprobe or 'missing'}")
     e = report["engine"]
     if e["source"]:
@@ -1434,10 +1597,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_new)
 
-    p = sub.add_parser("render", help="render a storyboard as an MP4")
-    p.add_argument("storyboard")
+    p = sub.add_parser("render", help="render a storyboard as an MP4, GIF or WebM; or convert a finished run")
+    p.add_argument("storyboard", help="the storyboard JSON, or a finished render run (render-3, simfilm:last, "
+                                      "a run folder) to convert its film with -o FILE.gif or FILE.webm")
     p.add_argument("--draft", action="store_true", help="854 x 480 at 15 fps instead of the storyboard size")
-    p.add_argument("-o", "--output", help="also copy the MP4 here; the name must end in .mp4 (or be an existing folder)")
+    p.add_argument("-o", "--output", help="also write the film here: a name ending in .mp4 (a copy of film.mp4), "
+                                         ".gif (720 px box, 12 fps) or .webm, or an existing folder (MP4). "
+                                         "With a finished run as the argument: only .gif or .webm, no rendering")
     p.add_argument("--theme", metavar="T",
                    help="draw with this theme on top of the storyboard's own (a name, a .json file, "
                         "or names joined by commas)")
@@ -1588,6 +1754,9 @@ def main(argv=None) -> int:
         return 2
     try:
         return simrun.dispatch(args)
+    except UsageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except BoardError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

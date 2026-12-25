@@ -379,7 +379,7 @@ def test_s8_field_scale_and_fill_warnings(tmp_path):
     from PIL import Image
     folder = tmp_path / "wide" / "film"
     folder.mkdir(parents=True)
-    Image.new("RGB", (400, 40), (0, 0, 0)).save(folder / "f0.png")
+    Image.new("RGB", (400, 40), (120, 120, 120)).save(folder / "f0.png")
     _csv(folder / "frames.csv", ["frame", "t", "file"], [[0, 0, "f0.png"], [1, 1, "f0.png"]])
     _meta(folder, kind="frames")
     comp = compose(film, [{"id": "w", "kind": "frames", "source": "w", "rect": [0.3, 0.1, 0.4, 0.8]}],
@@ -588,7 +588,7 @@ def test_s13_new_makes_a_curve_panel_per_source_with_curves(tmp_path):
 def test_s14_skill_says_what_preview_and_o_do():
     text = " ".join(main.SKILL_MD_CONTENT.split())
     assert "`preview` draws its tiles from the storyboard and the sources with the same code that `render` uses" in text
-    assert "`-o` writes a copy of it there as well" in text and "`film.mp4` in the render's run folder" in text
+    assert "`.mp4` writes a copy of `film.mp4`" in text and "`film.mp4` in the render's run folder" in text
 
 
 def test_s15_detach_help_names_the_command_as_the_skill_does(capsys):

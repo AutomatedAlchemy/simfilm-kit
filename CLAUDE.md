@@ -16,6 +16,7 @@ simrun repository (`docs/common.md` only links to it).
 | `themes.py` | both sides, stdlib only (a worker file, staged with the run) | built-in themes, lookup, merge, validation, contrast checks, byte checks of font and logo files |
 | `film.py` | engine | matplotlib composer (one figure, artists updated per frame), contact sheet |
 | `worker.py` | engine | jobs `render`, `preview`, `export-manim`, `demo` in a run folder |
+| `formats.py` | both sides, stdlib only (a worker file) | GIF and WebM from `film.mp4`: sizes, ffmpeg commands, checks, temporary files |
 | `demo.py` | engine | three synthetic sources: diffusing profile, coarsening field, tensile PNG frames |
 | `simrun.py` | both | same bytes as `simrun.py` in the simrun repository; never edit |
 | `data/demo-storyboard.json` | | example storyboard on the demo sources |
@@ -27,7 +28,7 @@ simrun repository (`docs/common.md` only links to it).
   else an error that names `simfilm-kit setup-venv`. `setup-venv` creates that venv with the python
   it runs under and installs `requirements-engine.txt` (lower bounds = tested versions). The
   test suite passes without the venv; the tests that need the engine skip.
-- `ffmpeg`/`ffprobe` with `libx264` (override `SIMFILM_FFMPEG`/`SIMFILM_FFPROBE`); only
+- `ffmpeg`/`ffprobe` with `libx264`, and `libvpx-vp9` for `-o film.webm` only (`doctor` reports it as optional; override `SIMFILM_FFMPEG`/`SIMFILM_FFPROBE`); only
   `render` and `import-video` need them (`import-video`: ffmpeg 5.1 or newer for
   `-fps_mode`, no engine python). `doctor` checks all of this and says which engine it found.
 
@@ -97,6 +98,14 @@ simrun repository (`docs/common.md` only links to it).
   `concat -c copy`. Resume keeps chunks with `.mp4` and matching `.json` note.
 - `-o`: checked before the run folder is made; copied after collect (post_collect); a
   failed copy gives `copy_error` in result.json, the output stays in the run folder.
+  Ending `.mp4`, `.gif` or `.webm` (any case). The worker writes `film.mp4`, then `film.gif`
+  or `film.webm` next to it (`formats.py`): GIF in a 720 x 720 box with even sides, 12 fps,
+  128 colours, no dither, two passes; WebM VP9 `-crf 36 -deadline realtime`, full size and
+  rate; `-threads 2`. Temporary files sit in the target's folder and go away on error. The
+  target is replaced only after the checks passed. `render RUN -o x.gif` (a run name,
+  `simfilm:last` or a run folder) converts the finished run's `film.mp4` without a new run;
+  it exits 2 without `-o`, with a folder or `.mp4`, `--draft`, `--theme`, an unfinished run or
+  a run that is not a render.
 - import-video (inline calculation, `video.py`): writes the run folder named by `-o`, not one
   in the runs root. It holds what `simrun.resolve_run` and `find_film_dir` need: `job.json`
   (kit simfilm, calculation `import-video`, the keys of an inline run, `params.video`),
@@ -117,14 +126,17 @@ simrun repository (`docs/common.md` only links to it).
 ## Checks in result.json
 
 - render: `frames_written` = fps × duration, `frames_in_file` (ffprobe -count_frames),
-  `duration_s` within one frame, `width`, `height`, `fps`, `sources_complete`.
+  `duration_s` within one frame, `width`, `height`, `fps`, `sources_complete`. With a GIF or
+  WebM also `gif_`/`webm_` `frames`, `duration_s` (within 0.1 s of the MP4), `width`, `height`;
+  for a GIF `gif_bytes` (warn above 10 MB). A failed conversion is the failed check `export`
+  and keeps the MP4. `outputs` gets `gif` or `webm`, and an `export` block describes it.
 - render and preview, status `warn` (exit code unchanged): `frames_per_s_ID` (< 5 source
   frames per film second in a segment), `scale_A_B` (fields of one `unit_xy` at px/unit
   differing > 10 %), `fill_ID` (drawing < 60 % of the rect), `title_cut`, `caption_cut_N`,
   `footer_cut`, `glyph_missing` (matplotlib's missing-glyph warnings during the build),
-  `guide_hidden_ID_I`, `legend_covers_ID`, `caption_covers_N_ID`. The look adds five:
+  `guide_hidden_ID_I`, `legend_covers_ID`, `caption_covers_N_ID`. The look adds six:
   `theme_contrast_KEY`, `theme_series_contrast_ID_N`, `theme_reference_contrast_ID`,
-  `logo_contrast`, `frames_white_ID`.
+  `logo_contrast`, `frames_white_ID`, `frames_dark_ID`.
 - import-video: `frames`, `files_ok`, `t_first`, `t_last` (within half a capture frame),
   `width`, `height`.
 - preview: `tiles`. export-manim: `keys_match`, `u_min`, `u_max`, `t_slow_order`.

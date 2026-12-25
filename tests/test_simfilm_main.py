@@ -160,7 +160,8 @@ def test_output_target_is_checked_before_a_run(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("command, bad, good", [
-    ("render", ["film.gif", "film", "film.mp4.txt", "film.webm"], ["film.mp4", "FILM.MP4", "Film.Mp4", ".mp4"]),
+    ("render", ["film.mov", "film", "film.mp4.txt", "film.gifx", "film.avi"],
+     ["film.mp4", "FILM.MP4", "Film.Mp4", ".mp4", "film.gif", "FILM.GIF", "film.webm", "Film.WebM"]),
     ("preview", ["sheet.jpg", "sheet", "sheet.png.bak"], ["sheet.png", "SHEET.PNG", ".png"]),
     ("new", ["board.txt", "board", "board.yaml"], ["board.json", "BOARD.JSON", ".json"]),
 ])
@@ -177,23 +178,10 @@ def test_output_ending_must_match_the_content(command, bad, good, tmp_path, caps
     assert main.output_ending_problem("export-manim", "folder.gif") is None
 
 
-def test_render_gif_message_gives_a_working_command(tmp_path, capsys):
-    assert main.main(["render", str(tmp_path / "b.json"), "-o", str(tmp_path / "film.gif")]) == 2
+def test_render_ending_message_names_the_three_formats(tmp_path, capsys):
+    assert main.main(["render", str(tmp_path / "b.json"), "-o", str(tmp_path / "film.mov")]) == 2
     err = capsys.readouterr().err
-    assert "render writes an MP4" in err and main.GIF_COMMAND in err
-    ffmpeg = main.find_tool("ffmpeg")
-    if not ffmpeg:
-        pytest.skip("ffmpeg not installed")
-    mp4 = tmp_path / "film.mp4"
-    made = subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
-                           "testsrc=size=64x48:rate=15:duration=0.5", "-pix_fmt", "yuv420p", str(mp4)])
-    if made.returncode:
-        pytest.skip("ffmpeg cannot encode MPEG-4 here")
-    command = shlex.split(main.GIF_COMMAND)
-    command[0] = ffmpeg
-    done = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr
-    assert (tmp_path / "film.gif").read_bytes()[:6] == b"GIF89a"
+    assert ".mp4, .gif or .webm" in err and "needs a file name" in err
 
 
 def test_copy_error_is_recorded_not_raised(tmp_path, capsys):

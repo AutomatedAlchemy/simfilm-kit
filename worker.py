@@ -25,6 +25,7 @@ import numpy as np  # noqa: E402
 
 import board  # noqa: E402
 import film  # noqa: E402
+import formats  # noqa: E402
 import themes  # noqa: E402
 
 CHUNKS = Path("chunks")
@@ -230,6 +231,7 @@ def render(job: dict) -> None:
         raise SystemExit(f"error: ffmpeg concat failed: {proc.stderr.strip()[-800:]}")
     os.replace(part, "film.mp4")
     info = probe(params, Path("film.mp4"))
+    export = export_film(params)
     all_notes = [simrun.read_json(CHUNKS / f"chunk_{ci:03d}.json") for ci, _, _ in chunks]
     written = sum(n["frames"] for n in all_notes)
     compose = sum(n.get("compose_seconds", 0) for n in notes)
@@ -243,10 +245,27 @@ def render(job: dict) -> None:
         "tau_from": params["tau"]["from"], "tau_to": params["tau"]["to"],
         "tau_first": taus[0], "tau_last": taus[-1],
         "settings": settings, "probe": info, "ffmpeg": ffmpeg_version(params["ffmpeg"]),
-        "warnings": warnings,
+        "warnings": warnings, "export": export,
     })
     print(f"film.mp4: {written} frames, {info.get('width')}x{info.get('height')}, "
           f"{info.get('duration_s')} s; render {render_s:.1f} s", flush=True)
+
+
+def export_film(params: dict):
+    """film.gif or film.webm next to film.mp4 when -o asked for one. None for a plain render.
+    A failed conversion does not fail the render: the MP4 stays and the error goes to the checks."""
+    fmt = (params.get("export") or {}).get("format")
+    if fmt not in ("gif", "webm"):
+        return None
+    print(f"converting film.mp4 to film.{fmt} ...", flush=True)
+    try:
+        block = formats.convert(params["ffmpeg"], params["ffprobe"], "film.mp4", fmt, Path(f"film.{fmt}"))
+    except formats.ExportError as exc:
+        print(f"error: film.{fmt}: {exc}", flush=True)
+        return {"format": fmt, "file": f"film.{fmt}", "from": "film.mp4", "error": str(exc)}
+    print(f"film.{fmt}: {block['size'][0]}x{block['size'][1]}, {block['frames']} frames, "
+          f"{block['bytes']} bytes; {block['seconds']} s", flush=True)
+    return block
 
 
 def ffmpeg_version(ffmpeg: str) -> str:
