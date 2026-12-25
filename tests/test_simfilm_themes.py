@@ -305,6 +305,30 @@ def test_an_unreadable_logo_is_an_error_message_and_the_theme_is_still_listed(fo
         logo.chmod(0o600)
 
 
+def test_a_file_in_a_closed_folder_is_an_error_message_and_the_theme_is_still_listed(folder, tmp_path):
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    (closed / "logo.png").write_bytes(PNG)
+    (closed / "serif.ttf").write_bytes(font_bytes())
+    write(closed / "in.json", {"colors": {"background": "#ffffff"}})
+    write(folder / "logo_t.json", {"logo": {"file": str(closed / "logo.png")}})
+    write(folder / "font_t.json", {"font": str(closed / "serif.ttf")})
+    write(folder / "plain.json", {"colors": {"background": "#ffffff"}})
+    closed.chmod(0)
+    try:
+        if os.access(closed, os.X_OK):
+            pytest.skip("the folder can be entered in spite of mode 0 (running as root)")
+        assert "cannot be used as a logo" in error({"logo": {"file": str(closed / "logo.png")}})
+        assert "cannot be used as a font" in error({"font": str(closed / "serif.ttf")})
+        assert "Permission denied" in error(str(closed / "in.json"))
+        rows = {t["name"]: t for t in themes.list_themes()}
+        assert "Permission denied" in rows["logo_t"]["error"]
+        assert "Permission denied" in rows["font_t"]["error"]
+        assert rows["plain"]["error"] is None
+    finally:
+        closed.chmod(0o700)
+
+
 def test_error_font_family_name_says_where_fonts_lie():
     assert error({"font": "Arial"}) == (
         "theme.font: 'Arial' is not a .ttf or .otf file. Give the file; fonts lie in "

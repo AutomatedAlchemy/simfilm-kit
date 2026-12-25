@@ -369,9 +369,14 @@ def _need_font_file(ctx, path, value) -> str:
         _fail(f"{ctx.where(path)}: {value!r} is not a .ttf or .otf file. Give the file; fonts lie in "
               f"~/.local/share/fonts and /usr/share/fonts (Linux), C:\\Windows\\Fonts (Windows)")
     full = _resolve_path(ctx, value)
-    if ctx.check_files and not full.is_file():
-        _fail(f"{ctx.where(path)}: {full}: no such file")
     if ctx.check_files:
+        try:
+            found = full.is_file()
+        except OSError as exc:
+            _fail(f"{ctx.where(path)}: {value!r} cannot be used as a font: "
+                  f"it cannot be read ({exc.strerror or exc})")
+        if not found:
+            _fail(f"{ctx.where(path)}: {full}: no such file")
         why = font_problem(full)
         if why:
             _fail(f"{ctx.where(path)}: {value!r} cannot be used as a font: {why}")
@@ -416,13 +421,14 @@ def _normalize_logo(ctx, value):
         _fail(f"{ctx.where('logo.file')}: needs the path of a PNG or JPEG file, got {name!r}")
     full = _resolve_path(ctx, name)
     if ctx.check_files:
-        if not full.is_file():
-            _fail(f"{ctx.where('logo.file')}: {full}: no such file")
         try:
-            kind = logo_kind(full)
+            found = full.is_file()
+            kind = logo_kind(full) if found else ""
         except OSError as exc:
             _fail(f"{ctx.where('logo.file')}: {name!r} cannot be used as a logo: "
                   f"it cannot be read ({exc.strerror or exc})")
+        if not found:
+            _fail(f"{ctx.where('logo.file')}: {full}: no such file")
         if kind in ("svg", "pdf"):
             _fail(f"{ctx.where('logo.file')}: {name!r} is {'an SVG' if kind == 'svg' else 'a PDF'} file; "
                   f"export it as a PNG at least 200 px high")
@@ -521,9 +527,9 @@ def sha256_file(path) -> str:
 def read_theme_file(path) -> dict:
     """The JSON object of a theme file, or a BoardError."""
     path = Path(path)
-    if not path.is_file():
-        _fail(f"theme {path}: no such file")
     try:
+        if not path.is_file():
+            _fail(f"theme {path}: no such file")
         data = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as exc:
         line = getattr(exc, "lineno", None)
