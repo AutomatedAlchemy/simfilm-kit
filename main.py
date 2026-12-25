@@ -141,7 +141,9 @@ footer is cut (`footer_cut`); a character is not in the font DejaVu Sans and sho
 empty box (`glyph_missing`, names the character); a guide lies wholly outside the axis
 limits and is not drawn (`guide_hidden_ID_I`); the legend covers the end marker of a curve
 or a guide label (`legend_covers_ID`; set `legend_loc`); a caption covers an axis label
-(`caption_covers_N_ID`; move the panels up). The look adds six more, see Look.
+(`caption_covers_N_ID`; move the panels up); the text of a note leaves its rect
+(`text_outside_ID`; use a shorter note, a smaller text or a larger rect). The look adds six more,
+see Look.
 
 Captions and the footer are measured before drawing. In a 16:9 film (any size) a caption
 line at 22 pt holds about 116 characters of German text. A longer caption is wrapped to

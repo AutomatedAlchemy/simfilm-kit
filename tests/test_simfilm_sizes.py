@@ -712,6 +712,7 @@ def _assert_drawn_clear(path, shape, tags):
             bb = body.get_window_extent(comp.renderer)
             assert bb.x0 >= box[0] and bb.x1 <= box[2] and bb.y0 >= box[1] and bb.y1 <= box[3], pid
             bodies[pid] = (body, bb)
+        assert not [w for w in film.layout_warnings(comp) if w["name"].startswith("text_outside_")]
         for pid, (body, bb) in bodies.items():
             for other in comp.panels:
                 if other.spec["kind"] != "text":
@@ -885,3 +886,83 @@ def test_the_refusal_names_4_5_only_where_it_has_more_room_and_a_shorter_note_on
                         size=SHAPES["square"])
     assert "4:5" not in board.too_many_message((1080, 1350), False)
     assert "4:5" in board.too_many_message((1000, 1000), False) and "4:5" not in board.too_many_message((1000, 1334), True)
+
+
+# ── the warning text_outside_ID ─────────────────────────────────────────────
+
+def _mono_font():
+    """A font that is wider than DejaVu Sans: the monospaced one that matplotlib ships."""
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    path = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSansMono.ttf"
+    if not path.is_file():
+        pytest.skip("matplotlib has no DejaVuSansMono.ttf")
+    return str(path)
+
+
+def _outside_warnings(tmp_path, path, theme=None):
+    """The text_outside_ warnings of a storyboard drawn at its own size (with a theme layer list)."""
+    film = _film_module()
+    import themes
+    b = board.validate(json.loads(path.read_text(encoding="utf-8")))
+    spec = theme if theme is not None else b.get("theme")
+    t = None if spec is None else themes.resolve(themes.load_layers(spec, str(tmp_path)))
+    comp = film.Composer(b, tuple(b["size"]), film.load_sources({p["source"]: p["source"] for p in b["panels"]
+                                                                 if p["kind"] != "text"}), (0.0, 30.0), theme=t)
+    try:
+        return [w for w in film.layout_warnings(comp) if w["name"].startswith("text_outside_")]
+    finally:
+        comp.close()
+
+
+def _three_paragraphs():
+    return "\n".join([("Lorem ipsum dolor sit amet " * 15)[:390]] * 3)
+
+
+def test_a_note_in_a_wider_font_that_runs_over_the_caption_is_warned_about_by_name(tmp_path):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=False)
+    path = _write(tmp_path, [_field(d, (0.01, 0.2, 0.4, 0.7)), _note(_three_paragraphs(), (0.45, 0.2, 0.5, 0.7))])
+    mono = ["dark", {"font": {"regular": _mono_font()}}]
+    code, _ = _copy_to(tmp_path, _write_theme(tmp_path, path, mono), "portrait")
+    assert code == 0
+    copy = tmp_path / "copy.json"
+    got = _outside_warnings(tmp_path, copy)
+    assert [w["name"] for w in got] == ["text_outside_t"] and got[0]["value"] > 0.5
+    for words in ("panel t", "below its rect", "shorter note", "smaller text", "larger rect"):
+        assert words in got[0]["text"], words
+    assert _outside_warnings(tmp_path, copy, theme="dark") == []             # DejaVu Sans: the lines fit
+
+
+def _write_theme(tmp_path, path, theme):
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["theme"] = theme
+    out = tmp_path / "themed.json"
+    out.write_text(json.dumps(raw), encoding="utf-8")
+    return out
+
+
+def test_a_note_with_a_hand_set_rect_that_is_too_small_is_warned_about(tmp_path):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=False)
+    small = _write(tmp_path, [_field(d, (0.01, 0.2, 0.4, 0.7)), _note(_lines(10), (0.45, 0.2, 0.5, 0.1))])
+    big = _write(tmp_path, [_field(d, (0.01, 0.2, 0.4, 0.7)), _note(_lines(10), (0.45, 0.2, 0.5, 0.7))], "big.json")
+    assert [w["name"] for w in _outside_warnings(tmp_path, small)] == ["text_outside_t"]
+    assert _outside_warnings(tmp_path, big) == []
+
+
+def test_the_example_storyboard_and_its_copies_give_no_text_outside_warning(tmp_path):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=True)
+    raw = json.loads((src.KIT_DIR / "data" / "demo-storyboard.json").read_text(encoding="utf-8"))
+    for p in raw["panels"]:
+        if "source" in p:
+            p["source"] = str(d)
+        if p["kind"] == "curve":
+            p["curve"].update(logx=False, logy=False, ghost=False, guides=[])
+    path = tmp_path / "example.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert _outside_warnings(tmp_path, path) == []
+    for shape in SHAPES:
+        code, _ = _copy_to(tmp_path, path, shape, f"{shape[0]}.json")
+        assert code == 0 and _outside_warnings(tmp_path, tmp_path / f"{shape[0]}.json") == [], shape

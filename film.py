@@ -221,6 +221,7 @@ def german_ticks(ax, axes=("x", "y")) -> None:
             axis.set_major_formatter(CommaFormatter(fmt))
 
 
+TEXT_SLACK_IN = 0.02    # a text panel's drawn text may pass its rect by this much before it is warned about
 TITLE_MIN = 20          # pt; a longer title is cut with an ellipsis and warned about
 CAPTION_MIN = 16        # pt; a caption shrinks to this on two lines, then is cut
 FOOTER_MIN = 11         # pt; the footer shrinks to this, then is cut
@@ -932,8 +933,22 @@ class TextPanel(Panel):
         top = y0 + h - (board.TEXT_TOP_LABEL_IN if self.spec.get("label") else board.TEXT_TOP_IN) / fh
         paragraphs = (self.spec.get("text") or {}).get("body", "").split("\n")
         body = "\n".join(textwrap.fill(p, chars) if p.strip() else "" for p in paragraphs)
-        fig.text(x0 + 0.2 / fw, top, body, ha="left", va="top", fontsize=size,
-                 color=self.comp.colors["label"], linespacing=board.TEXT_LINE_EM, parse_math=False)
+        self.body = fig.text(x0 + 0.2 / fw, top, body, ha="left", va="top", fontsize=size,
+                             color=self.comp.colors["label"], linespacing=board.TEXT_LINE_EM, parse_math=False)
+
+    def overflow(self) -> dict:
+        """{side: inches} by which the drawn text leaves the panel's rect (sides left, right, top,
+        bottom; only those with more than TEXT_SLACK_IN). Empty when the text is inside."""
+        body = getattr(self, "body", None)
+        if body is None or not body.get_text().strip():
+            return {}
+        bb = body.get_window_extent(self.comp.renderer)
+        w_px, h_px = self.comp.size
+        x0, y0, w, h = self.box
+        dpi, slack = self.comp.dpi, TEXT_SLACK_IN
+        out = {"left": (x0 * w_px - bb.x0) / dpi, "right": (bb.x1 - (x0 + w) * w_px) / dpi,
+               "bottom": (y0 * h_px - bb.y0) / dpi, "top": (bb.y1 - (y0 + h) * h_px) / dpi}
+        return {side: round(v, 2) for side, v in out.items() if v > slack}
 
 
 PANEL_TYPES = {"frames": FramesPanel, "field": FieldPanel, "profile": ProfilePanel,
@@ -1380,6 +1395,7 @@ def layout_warnings(comp: Composer) -> list:
 
     - fill_<id>: the panel's drawing (axes with ticks and labels, colour bar) covers less
       than board.MIN_FILL of its rect.
+    - text_outside_<id>: the drawn text of a text panel leaves the panel's rect.
     - scale_<a>_<b>: two field panels with the same unit_xy whose pixels per unit differ by
       more than board.SCALE_TOLERANCE, e.g. boxes of different size drawn at one size."""
     out = []
@@ -1421,6 +1437,16 @@ def layout_warnings(comp: Composer) -> list:
                 out.append({"name": f"legend_covers_{p.spec['id']}", "value": len(hidden), "warn_hi": 0,
                             "text": f"panel {p.spec['id']}: the legend covers {', '.join(hidden)}; "
                                     f"give legend_loc another place (\"outside\" puts it beside the axes)"})
+    for p in comp.panels:
+        if isinstance(p, TextPanel):
+            over = p.overflow()
+            if over:
+                side, inches = max(over.items(), key=lambda kv: kv[1])
+                where = {"bottom": "below", "top": "above", "left": "left of", "right": "right of"}[side]
+                out.append({"name": f"text_outside_{p.spec['id']}", "value": inches, "warn_hi": 0,
+                            "text": f"panel {p.spec['id']}: the text runs {inches:.2f} in {where} its rect and "
+                                    f"covers what lies there; use a shorter note, a smaller text "
+                                    f"(`text_scale` of the theme) or a larger rect"})
     out += theme_warnings(comp)
     shape = shape_warning(comp)
     if shape:

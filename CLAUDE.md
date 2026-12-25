@@ -166,7 +166,7 @@ needs room, and no phrase is cut without asking.
   frames per film second in a segment), `scale_A_B` (fields of one `unit_xy` at px/unit
   differing > 10 %), `fill_ID` (drawing < 60 % of the rect), `title_cut`, `caption_cut_N`,
   `footer_cut`, `glyph_missing` (matplotlib's missing-glyph warnings during the build),
-  `guide_hidden_ID_I`, `legend_covers_ID`, `caption_covers_N_ID`. The look adds six:
+  `guide_hidden_ID_I`, `legend_covers_ID`, `caption_covers_N_ID`, `text_outside_ID` (the drawn text of a text panel leaves its rect, measured as `film.TextPanel.overflow`). The look adds six:
   `theme_contrast_KEY`, `theme_series_contrast_ID_N`, `theme_reference_contrast_ID`,
   `logo_contrast`, `frames_white_ID`, `frames_dark_ID`. `layout_shape` (stacked size, wide panel
   places) comes with the size.

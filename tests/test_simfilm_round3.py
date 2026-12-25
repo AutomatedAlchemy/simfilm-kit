@@ -431,7 +431,7 @@ def test_skill_text_lists_every_warning_and_counts_the_look_ones():
             stems.add(m.group(1).rstrip("_"))
     warn = {x for x in stems if x.startswith(("frames_per_s", "scale", "fill", "title_cut", "caption_", "footer_cut",
                                               "glyph_missing", "guide_hidden", "legend_covers", "theme_",
-                                              "logo_contrast", "frames_white", "frames_dark"))}
+                                              "logo_contrast", "frames_white", "frames_dark", "text_outside"))}
     text = " ".join(main.SKILL_MD_CONTENT.split())
     assert len(warn) >= 12, warn
     for stem in warn:

@@ -34,6 +34,8 @@ This list covers the whole kit, not only the themes.
   854 x 480.
 - A wide film (1920 x 1080, 1280 x 720) keeps its pixels.
 - Dark pictures in a light film give the warning `frames_dark_ID`.
+- A note whose drawn text leaves its rect gives the warning `text_outside_ID`. This happens with a
+  font wider than DejaVu Sans or a rect set by hand. The pixels of a film do not change.
 - The atom pictures of `simfilm-kit demo` have the background of the dark theme.
 
 ## Changed in 0.2.0
@@ -289,6 +291,7 @@ With several preview themes the text starts with the theme's name.
 | `theme_reference_contrast_ID` | the colour `reference` of a profile panel ID that draws a reference line has a contrast below 3 against `plot` |
 | `logo_contrast` | the median colour of the logo's pixels (alpha above 0.5) against `plate` or `background`: below 2. A logo without visible pixels gives the value 0 |
 | `caption_covers_N_ID` | the box of caption N (counted from 0), at its fitted size, covers an axis or colour bar label of panel ID. Move the panels up or shorten the caption |
+| `text_outside_ID` | the drawn text of the text panel (note) ID leaves its rect by more than 0.02 in, measured on the drawn text as the other layout warnings are. A font wider than DejaVu Sans or a hand-set rect can cause it. Use a shorter note, a smaller text (`text_scale`) or a larger rect |
 | `legend_covers_ID` | the legend of panel ID covers the end marker of a curve or a guide label. Set `legend_loc` |
 | `frames_dark_ID` | only when `background` is light: the pictures of a `frames` panel are dark (the key `background` in the film's `meta.json`, else the outermost rows and columns of the first picture; luminance below 0.05). They show as a dark box on the light film. The text says to make the film with the dark theme or the kit's `--background white` |
 | `frames_white_ID` | only when `background` is dark: the pictures of a `frames` panel are white (80 % of the outermost rows and columns of the first picture within 8 levels of one bright colour). The text says that for a white film `--theme light` helps. It also helps with an imported video, which cannot be made again |
