@@ -951,6 +951,34 @@ def test_a_note_with_a_hand_set_rect_that_is_too_small_is_warned_about(tmp_path)
     assert _outside_warnings(tmp_path, big) == []
 
 
+PROSE = ("Allen-Cahn beschreibt einen nicht erhaltenen Ordnungsparameter, bei dem die Domänen mit der Wurzel "
+         "der Zeit wachsen. Cahn-Hilliard beschreibt dagegen eine erhaltene Konzentration, und dort wächst "
+         "die Länge nur mit der dritten Wurzel. Dieses Beispiel nutzt die Demo-Quellen und zeigt beide Fälle "
+         "nebeneinander.")
+
+
+@pytest.mark.skipif(not (ENGINE_OK and main.find_tool("ffmpeg") and main.find_tool("ffprobe")),
+                    reason="engine python or ffmpeg missing")
+@pytest.mark.parametrize("shape", ["portrait", "square"])
+def test_a_draft_measures_the_text_outside_warning_at_the_size_of_the_storyboard(tmp_path, monkeypatch, shape):
+    """At 480 px the glyph widths are rounded up, so a note that fits the final film ran past its rect
+    in the draft only, and the advice (a smaller text) could not help at text_scale 0.75."""
+    pytest.importorskip("numpy")
+    monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("SIMFILM_MIN_FREE_GB", "0")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=False)
+    path = _write(tmp_path, [_field(d, (0.01, 0.2, 0.4, 0.7)), _note(PROSE, (0.45, 0.2, 0.5, 0.7))],
+                  theme=["dark", {"text_scale": 0.75}], duration_s=1)
+    code, _ = _copy_to(tmp_path, path, shape)
+    assert code == 0
+    copy = tmp_path / "copy.json"
+    assert _outside_warnings(tmp_path, copy) == []                            # the final film is fine
+    assert main.main(["render", str(copy), "--draft", "--np", "1"]) == 0
+    result = json.loads(next((tmp_path / "runs").glob("render-*/render.json")).read_text(encoding="utf-8"))
+    assert result["settings"]["size"][0] == 480
+    assert [w["name"] for w in result["warnings"] if w["name"].startswith("text_outside_")] == []
+
+
 def test_the_example_storyboard_and_its_copies_give_no_text_outside_warning(tmp_path):
     pytest.importorskip("numpy")
     d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=True)
@@ -991,6 +1019,24 @@ def test_a_colour_bar_at_the_side_does_not_widen_the_gap_to_the_note(tmp_path):
     assert code == 0
     _assert_a_sound_layout("portrait", got)
     _assert_block_with_normal_gaps(got, "portrait", "t", None, "a")          # 0.13 in, was 0.78 in
+
+
+def test_two_notes_in_cells_below_the_images_have_the_normal_gap_and_the_block_is_centred(tmp_path):
+    """Notes that do not fit in rows of their own are cells below the images (second layout). Without
+    curves or profiles the image rows shrink to their images there too, and the block is centred."""
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(20, 20), curves=False)
+    path = _write(tmp_path, [_field(d, (0.01, 0.2, 0.2, 0.3), "a"), _field(d, (0.3, 0.2, 0.2, 0.3), "b"),
+                             _note(_lines(10), (0.01, 0.6, 0.3, 0.3), "t1", label=None),
+                             _note(_lines(10), (0.4, 0.6, 0.3, 0.3), "t2", label=None)],
+                  theme=[{"text_scale": 0.75}])
+    code, got = _copy_to(tmp_path, path, "square")
+    assert code == 0
+    _assert_a_sound_layout("square", got)
+    assert got["t1"][1] == got["t2"][1] and got["t1"][1] > got["a"][1]            # notes side by side, below
+    assert got["t1"][0] < got["t2"][0] and got["t1"][0] == got["a"][0]
+    _assert_block_with_normal_gaps(got, "square", "a", None, "t1")               # 0.13 in, was 0.34 in
+    _assert_block_with_normal_gaps(got, "square", "b", None, "t2")
 
 
 def test_a_wide_field_between_two_notes_in_4_5_has_the_normal_gap_on_both_sides(tmp_path):

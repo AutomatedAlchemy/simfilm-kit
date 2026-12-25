@@ -1684,7 +1684,12 @@ def _stack_cells_layout(items: list, usable: float, avail: float, gap: float):
     order of `items`. Their row is as high as the lines of its notes need at the width of their
     cells. Cells in inches, or None when it does not fit."""
     plan = _stack_best(items, usable, avail, gap)
-    return None if plan is None else plan["cells"]
+    if plan is None:
+        return None
+    if plan["has_flex"]:
+        return plan["cells"]
+    shift = max(avail - plan["used"], 0.0) / 2         # images and notes only: one block, centred
+    return {i: (x, y + shift, w, h) for i, (x, y, w, h) in plan["cells"].items()}
 
 
 def _stack_better(plan, cols, other, other_cols) -> bool:
@@ -1703,9 +1708,10 @@ def _stack_better(plan, cols, other, other_cols) -> bool:
 def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
     """Cells {index: (x, y, w, h)} in inches (from the top left of the panel area) for one
     arrangement, the size of its smallest image, the area of its panels below and the height it
-    uses (`avail` when there are panels below); None when the panels below do not fit. A row of
-    the panels below is at least MIN_STACK_CURVE_IN high, and as high as the lines of its text
-    panels need at their cell width."""
+    uses (`avail` when there are curves or profiles below); None when the panels below do not fit.
+    A row of the panels below is at least MIN_STACK_CURVE_IN high, and as high as the lines of its
+    text panels need at their cell width. When the images are followed by notes only, the rows are
+    as high as their contents, so the block can be centred (`has_flex` is False)."""
     img_rows = _stack_rows(len(imgs), c_img)
     flex_rows = _stack_rows(len(flex), c_rest)
 
@@ -1734,7 +1740,8 @@ def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
         if room <= 0:
             return None
         img_h = [h * room / sum(nat) for h in nat]
-    if not flex:                                   # nothing below: each row is as high as its tallest image
+    notes_only = bool(imgs) and bool(flex) and all(items[i].text is not None for i in flex)
+    if not flex or notes_only:                     # no curve below: each row is as high as its tallest image
         k = 0                                      # (a colour bar at the side needs less than one below)
         for r, (n, h) in enumerate(zip(img_rows, img_h)):
             ws = widths(n, c_img)
@@ -1759,6 +1766,8 @@ def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
         extra = (avail - y - gap * (len(flex_rows) - 1) - sum(row_min)) / len(flex_rows)
         if extra < -1e-9:
             return None
+        if notes_only:
+            extra = 0.0
         k = 0
         for n, low in zip(flex_rows, row_min):
             ws = widths(n, c_rest)
@@ -1769,9 +1778,9 @@ def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
                 x += ws[j] + gap
             k += n
             y += rest_h + gap
-        used = avail
+        used = y - gap if notes_only else avail
     return {"cells": cells, "small": small if imgs else 1e9, "rest_area": area, "used": used,
-            "has_flex": bool(flex)}
+            "has_flex": bool(flex) and not notes_only}
 
 
 def grid(n_img: int, n_curve: int = 0, top=0.085, bottom=0.92, gap=0.012) -> list:
