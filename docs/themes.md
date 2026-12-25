@@ -251,6 +251,7 @@ With several preview themes the text starts with the theme's name.
 |---|---|
 | `theme_contrast_KEY` | `text`, `label`, `muted`, `axes` and `end_note` against `background`, `axes` against `plot` (`KEY` is `axes_plot`), `caption_text` against `caption_fill`: contrast below 4.5 |
 | `theme_series_contrast_ID_N` | the colour that series N of panel ID is drawn in has a contrast below 3 against `plot`. For a fixed colour the text says: use a position such as 1, it follows the theme |
+| `theme_reference_contrast_ID` | the colour `reference` of a profile panel ID that draws a reference line has a contrast below 3 against `plot` |
 | `logo_contrast` | the median colour of the logo's pixels (alpha above 0.5) against `plate` or `background`: below 2. A logo without visible pixels gives the value 0 |
 | `caption_covers_N_ID` | the box of caption N (counted from 0), at its fitted size, covers an axis or colour bar label of panel ID. Move the panels up or shorten the caption |
 | `legend_covers_ID` | the legend of panel ID covers the end marker of a curve or a guide label. Set `legend_loc` |

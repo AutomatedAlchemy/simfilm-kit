@@ -1440,6 +1440,16 @@ def theme_warnings(comp) -> list:
                             "text": f"panel {p.spec['id']}: series {n} ({item['label']}) is drawn in "
                                     f"{item['color']}, which has a contrast of {ratio:.1f} against the plot "
                                     f"colour {plot}, below {MIN_CONTRAST_LINE:g}; {hint}"})
+    ref = comp.colors["reference"]
+    ratio = themes.contrast(ref, plot)
+    if ratio < MIN_CONTRAST_LINE:
+        for p in comp.panels:
+            if getattr(p, "ref_line", None) is not None:
+                out.append({"name": f"theme_reference_contrast_{p.spec['id']}", "value": round(ratio, 2),
+                            "warn_lo": MIN_CONTRAST_LINE,
+                            "text": f"panel {p.spec['id']}: the reference line is drawn in {ref}, which has a "
+                                    f"contrast of {ratio:.1f} against the plot colour {plot}, below "
+                                    f"{MIN_CONTRAST_LINE:g}; choose another `reference` colour or theme"})
     got = logo_contrast(comp)
     if got is not None and (got[0] < MIN_CONTRAST_LOGO):
         out.append({"name": "logo_contrast", "value": got[0], "warn_lo": MIN_CONTRAST_LOGO, "text": got[1]})

@@ -160,7 +160,8 @@ In the storyboard: `"theme": "dark"`, `"theme": "lab.json"` or a list
   `bottom right`, optional `plate` colour behind it. No font or logo ships with the kit.
 - Warnings (status `warn`, exit code unchanged): a text colour with a contrast below 4.5
   (`theme_contrast_KEY`), a curve drawn with a contrast below 3 against the plot
-  (`theme_series_contrast_ID_N`), a logo that melts into its ground (`logo_contrast`), white
+  (`theme_series_contrast_ID_N`), a reference line with a contrast below 3
+  (`theme_reference_contrast_ID`), a logo that melts into its ground (`logo_contrast`), white
   pictures in a dark film (`frames_white_ID`; add `--theme light`).
 - The old six curve colours come back with `"theme": {{"series_colors": ["#1f6fd1", "#d1495b",
   "#2a9d5c", "#e08e0b", "#7b4fc4", "#00838f"]}}`. Details and all values: `docs/themes.md`.

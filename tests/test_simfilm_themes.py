@@ -1044,6 +1044,18 @@ def test_a_curve_colour_weak_on_the_plot_warns_with_panel_and_series(tmp_path):
     assert not [w for w in film.layout_warnings(comp) if w["name"].startswith("theme_")]
 
 
+def test_a_reference_line_weak_on_the_plot_warns_for_the_profile_panel(tmp_path):
+    film = _film_module()
+    weak = {"colors": {"plot": "#0a1a3a", "reference": "#050a14"}}                  # contrast 1.2
+    comp = compose(film, all_kinds(), two_runs(tmp_path), theme=["light", weak])
+    got = [w for w in film.layout_warnings(comp) if w["name"].startswith("theme_reference_contrast")]
+    assert [w["name"] for w in got] == ["theme_reference_contrast_pro"]
+    assert got[0]["value"] < 3 and "panel pro" in got[0]["text"] and "reference" in got[0]["text"]
+    without = [{**p, "profile": {"reference": False}} if p["kind"] == "profile" else p for p in all_kinds()]
+    comp = compose(film, without, two_runs(tmp_path / "x"), theme=["light", weak])
+    assert not [w for w in film.layout_warnings(comp) if w["name"].startswith("theme_reference")]
+
+
 def test_the_old_fourth_colour_warns_and_no_built_in_theme_does(tmp_path):
     film = _film_module()
     old = {"series_colors": themes.OLD_SERIES_COLORS}
