@@ -514,6 +514,26 @@ def test_a_copy_into_another_folder_is_refused_when_the_board_has_relative_paths
     assert main._relative_paths(raw) == ["logo.png", "a.ttf"]
 
 
+def test_a_relative_series_source_in_a_curve_panel_counts_as_a_relative_path(tmp_path, capsys):
+    path, raw = copy_source(tmp_path)
+    raw["theme"] = "dark"
+    raw["panels"][2]["curve"] = {"y": "sigma_xx_GPa", "series": [
+        {"source": "./run2", "y": "L"}, {"source": "simfilm:last/x", "y": "L"},
+        {"source": str(tmp_path / "abs"), "y": "L"}]}
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert main._relative_paths(raw) == ["./run2"]
+    other = tmp_path / "other" / "p.json"
+    assert main.main(["new", str(path), "--size", "portrait", "-o", str(other)]) == 2
+    assert "./run2" in capsys.readouterr().err and not other.exists()
+    # a curve panel without a source of its own, and panels of the other kinds
+    del raw["panels"][2]["source"]
+    raw["panels"][0]["source"] = str(tmp_path / "fr")
+    raw["panels"][1]["source"] = str(tmp_path / "pr")
+    assert main._relative_paths(raw) == ["./run2"]
+    raw["panels"][1]["source"] = "runs/pr"
+    assert main._relative_paths(raw) == ["runs/pr", "./run2"]
+
+
 # ── text panels in stacked films ────────────────────────────────────────────
 
 def _example_note():

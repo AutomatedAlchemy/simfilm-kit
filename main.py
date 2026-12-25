@@ -1099,7 +1099,9 @@ def _relative_paths(data: dict) -> list:
     for p in data.get("panels") or []:
         if not isinstance(p, dict):
             continue
-        for item in [p, *(s for s in (p.get("series") or []) if isinstance(s, dict))]:
+        curve = p.get("curve")
+        series = curve.get("series") if isinstance(curve, dict) else None
+        for item in [p, *(s for s in (series if isinstance(series, list) else []) if isinstance(s, dict))]:
             spec = item.get("source")
             if relative(spec) and not (SPEC_RE.match(spec) and not spec.startswith(".")):   # KIT:RUN is no path
                 found.append(spec)
