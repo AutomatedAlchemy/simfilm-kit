@@ -1445,7 +1445,7 @@ def layout_warnings(comp: Composer) -> list:
                 where = {"bottom": "below", "top": "above", "left": "left of", "right": "right of"}[side]
                 out.append({"name": f"text_outside_{p.spec['id']}", "value": inches, "warn_hi": 0,
                             "text": f"panel {p.spec['id']}: the text runs {inches:.2f} in {where} its rect and "
-                                    f"covers what lies there; use a shorter note, a smaller text "
+                                    f"may cover what lies there or be cut at the film edge; use a shorter note, a smaller text "
                                     f"(`text_scale` of the theme) or a larger rect"})
     out += theme_warnings(comp)
     shape = shape_warning(comp)

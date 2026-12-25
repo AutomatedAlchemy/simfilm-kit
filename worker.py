@@ -102,6 +102,17 @@ def _init(params: dict, settings: dict) -> None:
                                    theme=run_themes(params)[0][1])
 
 
+def layout_composer(params: dict, settings: dict, b: dict):
+    """The composer whose figure the layout warnings measure. A draft is drawn at a smaller size,
+    where glyph widths are rounded up, so the warnings are measured at the storyboard's own
+    size (as preview does): that is the film the draft stands for."""
+    if tuple(settings["size"]) == tuple(b["size"]):
+        return _STATE["comp"]
+    sources = film.load_sources(source_dirs(params))
+    return film.Composer(b, tuple(b["size"]), sources, (params["tau"]["from"], params["tau"]["to"]),
+                         theme=run_themes(params)[0][1])
+
+
 def warnings_for(params: dict, comp) -> list:
     """The storyboard warnings from prepare (sparse source frames) plus the layout
     warnings of the composed figure; each is printed to run.out."""
@@ -201,7 +212,10 @@ def render(job: dict) -> None:
         print(f"resume: {kept} of {len(chunks)} chunks are done already", flush=True)
     t0 = time.time()
     _init(params, settings)              # for the layout warnings; each pool worker builds its own
-    warnings = warnings_for(params, _STATE["comp"])
+    measured = layout_composer(params, settings, b)
+    warnings = warnings_for(params, measured)
+    if measured is not _STATE["comp"]:
+        measured.close()
     notes = []
     workers = min(nproc, len(todo)) if todo else 0
     if workers > 1:
