@@ -48,7 +48,7 @@ On the command line:
 | `themes T` | each curve colour with its position, hex value and contrast, the other colours with their contrast, the scales, the font and the logo. `--json` prints the full shape of a theme file with absolute paths |
 
 - Several `--theme` in `preview` make `--n` default to 1. One moment without `--at` is taken at two
-  thirds of the film. With one theme `--n 1` shows the first frame.
+  thirds of the film.
 - `--at` outside the film's range is refused with the range. `--at` and `--n` together are refused.
 - A path with a comma in it can be given in the storyboard only.
 - `themes` needs neither the engine nor ffmpeg.
