@@ -118,7 +118,8 @@ exit 2 ("too many panels for this size"). Changing `size` of a finished wide sto
 old panel places and gives the warning `layout_shape`. `{CMD} new board.json --size portrait -o
 board-portrait.json` copies the storyboard: only `size` and each panel's `rect` change, every other
 field stays word for word. It needs `--size`, takes no further sources (exit 2), and an `-o` that
-names the input needs `--force`. An old storyboard with a portrait size set by hand looks different
+names the input needs `--force`. A storyboard with paths relative to its folder (`./src`,
+`logo.png`) can only be copied into the same folder (exit 2). An old storyboard with a portrait size set by hand looks different
 now, because the scale comes from the short side.
 
 `preview` draws its tiles from the storyboard and the sources with the same code that
@@ -1085,6 +1086,35 @@ def _storyboard_argument(specs: list):
     return found[0]
 
 
+def _relative_paths(data: dict) -> list:
+    """The paths in a storyboard that are read from the storyboard's folder: relative panel and
+    series sources, theme files, and logo and font files of an inline theme."""
+    def relative(text) -> bool:
+        return isinstance(text, str) and bool(text) and not text.startswith(("/", "~"))
+
+    found = []
+    for p in data.get("panels") or []:
+        if not isinstance(p, dict):
+            continue
+        for item in [p, *(s for s in (p.get("series") or []) if isinstance(s, dict))]:
+            spec = item.get("source")
+            if relative(spec) and not (SPEC_RE.match(spec) and not spec.startswith(".")):   # KIT:RUN is no path
+                found.append(spec)
+    theme = data.get("theme")
+    for item in theme if isinstance(theme, list) else [theme]:
+        if isinstance(item, str):
+            if themes.is_path(item) and relative(item):
+                found.append(item)
+        elif isinstance(item, dict):
+            font = item.get("font")
+            logo = item.get("logo")
+            names = [logo.get("file") if isinstance(logo, dict) else None]
+            names += [font] if isinstance(font, str) else [font.get("regular"), font.get("bold")] \
+                if isinstance(font, dict) else []
+            found += [n for n in names if relative(n)]
+    return list(dict.fromkeys(found))
+
+
 def copy_storyboard(args, path: Path, out: Path) -> int:
     """`new STORYBOARD.json --size S -o OUT.json`: the storyboard on another size. Only `size` and
     the `rect` of each panel change; every other key stays as it is, also keys this version does
@@ -1103,6 +1133,9 @@ def copy_storyboard(args, path: Path, out: Path) -> int:
     panels = data.get("panels") if isinstance(data, dict) else None
     if not isinstance(panels, list) or not panels or not all(isinstance(p, dict) for p in panels):
         raise BoardError(f"{path}: not a storyboard (panels: needs a list of panels)")
+    if out.resolve().parent != path.resolve().parent and (rel := _relative_paths(data)):
+        raise UsageError(f"{path.name} has paths relative to its folder ({', '.join(rel[:4])}"
+                         f"{', ...' if len(rel) > 4 else ''}); write the copy into the same folder")
     mfac = 1.0
     if data.get("theme") is not None:
         mfac = themes.margin_factor(themes.resolve(themes.load_layers(data["theme"], path.parent))["text_scale"])

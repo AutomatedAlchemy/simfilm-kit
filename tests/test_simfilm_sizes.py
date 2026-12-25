@@ -493,3 +493,22 @@ def test_the_copy_is_refused_without_size_with_more_sources_and_onto_the_input(t
     got = json.loads(path.read_text())
     assert got["size"] == [1080, 1920] and got["later_key"] == raw["later_key"] and len(got["panels"]) == 3
     assert got["panels"][0]["source"] == raw["panels"][0]["source"]
+
+
+def test_a_copy_into_another_folder_is_refused_when_the_board_has_relative_paths(tmp_path, capsys):
+    path, raw = copy_source(tmp_path)
+    raw["panels"][0]["source"] = "./fr"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    other = tmp_path / "other" / "p.json"
+    assert main.main(["new", str(path), "--size", "portrait", "-o", str(other)]) == 2
+    err = capsys.readouterr().err
+    assert "./fr" in err and "lab.json" in err and "same folder" in err and not other.exists()
+    assert main.main(["new", str(path), "--size", "portrait", "-o", str(tmp_path / "p.json")]) == 0
+    # absolute sources and run addresses need no folder; a theme name is no path either
+    raw["panels"][0]["source"] = str(tmp_path / "fr")
+    raw["panels"][1]["source"] = "simfilm:last/x"
+    raw["theme"] = "dark"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert main._relative_paths(raw) == []
+    raw["theme"] = [{"logo": {"file": "logo.png"}, "font": {"regular": "a.ttf", "bold": "/abs/b.ttf"}}]
+    assert main._relative_paths(raw) == ["logo.png", "a.ttf"]
