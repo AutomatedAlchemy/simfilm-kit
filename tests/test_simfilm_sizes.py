@@ -328,6 +328,21 @@ def test_layout_shape_warns_when_only_the_size_was_changed(tmp_path):
         comp.close()
 
 
+def test_a_stacked_title_cut_names_the_width_not_the_readout(tmp_path):
+    film = _film_module()
+    for size in [(1080, 1920), (1920, 1080)]:
+        b, films = new(tmp_path / ("s%d" % size[0]), 2, size)
+        b["title"] = "A very long title " * 8
+        comp = film.Composer(board.validate(b), (size[0] // 2, size[1] // 2),
+                             film.load_sources({s: s for s, _ in films}), (0.0, 30.0))
+        try:
+            text = next(w["text"] for w in film.layout_warnings(comp) if w["name"] == "title_cut")
+            assert ("width of the film" in text) == (size[0] < size[1])
+            assert ("beside the readout" in text) == (size[0] > size[1])
+        finally:
+            comp.close()
+
+
 @pytest.mark.skipif(not ENGINE_OK, reason="engine python not found")
 def test_preview_of_a_portrait_storyboard_and_its_draft(tmp_path, monkeypatch):
     pytest.importorskip("numpy")

@@ -1351,8 +1351,10 @@ def layout_warnings(comp: Composer) -> list:
     out = []
     if getattr(comp, "title_cut", None):
         out.append({"name": "title_cut", "value": len(comp.title_cut), "warn_lo": len(comp.board["title"]),
-                    "text": f"the title does not fit beside the readout even at {TITLE_MIN} pt and is cut to "
-                            f"'{comp.title_cut}'; shorten it"})
+                    "text": (f"the title does not fit into the width of the film even at {TITLE_MIN} pt"
+                             if comp.stacked else
+                             f"the title does not fit beside the readout even at {TITLE_MIN} pt")
+                            + f" and is cut to '{comp.title_cut}'; shorten it"})
     for i, shown in sorted(getattr(comp, "caption_cuts", {}).items()):
         full = comp.board["captions"][i]["text"]
         kept = len(shown.replace("\n", " ").replace("…", ""))      # characters still shown

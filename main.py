@@ -133,7 +133,7 @@ the source has already one frame per step, so the slow stepping is intended; for
 blended field it says that the images in between are blends); two field panels with the
 same `unit_xy` are drawn at different pixels per unit, e.g. a 256 and a 512 box at one
 size (`scale_A_B`); a panel's drawing fills less than 60 % of its rect (`fill_ID`); the
-title does not fit beside the readout even at 20 pt (`title_cut`; a long title first
+title does not fit beside the readout (in a stacked film: into the width) even at 20 pt (`title_cut`; a long title first
 shrinks from 27 pt); caption N (index in `captions`, from 0) is cut (`caption_cut_N`); the
 footer is cut (`footer_cut`); a character is not in the font DejaVu Sans and shows as an
 empty box (`glyph_missing`, names the character); a guide lies wholly outside the axis
