@@ -127,9 +127,11 @@ A theme sets colours, text size, line width, an own font file and a logo. Built 
 (white, the look before 0.2.0 with new curve colours that colour-blind viewers can tell apart),
 `dark` (dark background, for screens and slides) and `contrast` (black on white, larger text and
 thicker lines, for a projector or print). `new` writes `"theme": "dark"`. A storyboard without
-`theme` is light, so old ones keep their look; `--theme light` makes a white film for papers and
-white slides. `render`, `preview` and `new` take `--theme`: a name, a theme file, or several joined
-by commas, later ones on top (`--theme dark,lab-logo.json` is dark with the logo of the file).
+`theme` is light with the layout of before; its curve colours are new (the old ones come back with
+`series_colors`, see below) and a `best` legend may move off an end marker or a guide label.
+`--theme light` makes a white film for papers and white slides. `render`, `preview` and `new` take
+`--theme`: a name, a theme file, or several joined by commas, later ones on top
+(`--theme dark,lab-logo.json` is dark with the logo of the file).
 
 ```bash
 {CMD} themes                                     # the built-in themes and your own files; `themes dark` shows every colour with its contrast

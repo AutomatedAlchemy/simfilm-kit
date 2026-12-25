@@ -12,17 +12,23 @@ does not hold are made by `python docs/make_theme_sources.py`. The command is in
 ## Changed in 0.2.0
 
 - `new` writes `"theme": "dark"` into the storyboard. `--theme light` writes a white film for papers,
-  print and white slides. A storyboard without `theme` is light, as before, so old storyboards keep
-  their look. `theme` works like `lang`: `new` writes a value and a missing key keeps its old meaning.
-- The curve colours of `light` are new. They stay apart for viewers who are colour-blind. In an old
-  storyboard curve 1 keeps its blue, and curves 2 to 6 and their guides change colour.
+  print and white slides. A storyboard without `theme` is light. `theme` works like `lang`: `new` writes
+  a value and a missing key keeps its old meaning.
+- An old storyboard keeps its layout, its text sizes, its line widths and its fonts. Two things can
+  change:
+  - The curve colours of `light` are new. They stay apart for viewers who are colour-blind. In an old
+    storyboard curve 1 keeps its blue, and curves 2 to 6 and their guides change colour, unless the
+    storyboard sets the old `series_colors` (next point).
+  - A legend with `legend_loc` "best" (the default) may move. It now also avoids the end marker of a
+    curve and the guide labels. Where its old place covered one of them, it takes another place. Set
+    `legend_loc` to a fixed place to choose it yourself.
 - The old six colours come back with this line in the storyboard:
 
   ```json
   "theme": {"series_colors": ["#1f6fd1", "#d1495b", "#2a9d5c", "#e08e0b", "#7b4fc4", "#00838f"]}
   ```
 
-  All pixels then stay as they were. The old fourth colour has a contrast of 2.6 on white and
+  The curves and guides then have their old colours. The legend may still move, as said above. The old fourth colour has a contrast of 2.6 on white and
   warns when a curve uses it (`theme_series_contrast_ID_N`).
 - `new` gives each run its own curve colour, the same in every panel.
 

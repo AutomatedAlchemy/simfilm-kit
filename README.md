@@ -38,7 +38,7 @@ GIF above is [docs/readme_demo_board.json](docs/readme_demo_board.json).
 
 One film in four looks, from `preview --theme light --theme dark --theme contrast --theme docs/lab-x.json`.
 The data are synthetic (written by `simfilm-kit demo`), and the logo is invented.
-`new` writes a dark film (`"theme": "dark"`). `--theme light` gives the white film of version 0.1.0
+`new` writes a dark film (`"theme": "dark"`). `--theme light` gives a white film
 for papers, print and white slides. `contrast` has black on white, larger text and thicker lines,
 for a projector. The curve colours of all three can be told apart by colour-blind viewers.
 
@@ -66,8 +66,10 @@ size, line width, the font and a logo:
 | `simfilm-kit preview board.json --theme light --theme dark` | one block of tiles per look |
 | `simfilm-kit preview board.json --at 100 --theme light -o slide.png` | one bare frame at a value of the sync quantity |
 
-A storyboard without `theme` is light, so old storyboards keep their look. The six curve colours of
-0.1.0 come back with a `series_colors` list in the storyboard. A text colour, a curve or a reference
+A storyboard without `theme` is light. Its layout, text sizes and line widths stay as in 0.1.0, but the
+curve colours are new, and a legend placed by "best" may move when it covered an end marker or a guide
+label. The six curve colours of 0.1.0 come back with a `series_colors` list in the storyboard; the
+legend may still move. A text colour, a curve or a reference
 line with low contrast, a logo that melts into its ground, or white frames in a dark film give a
 warning in the checks.
 Details, all values and the font and logo rules are in [docs/themes.md](docs/themes.md).

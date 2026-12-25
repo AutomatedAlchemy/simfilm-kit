@@ -55,7 +55,7 @@ MIN_TEXT_CONTRAST = 4.5
 
 BUILTIN = {
     "light": {
-        "description": "white background, dark text; the look of simfilm-kit up to 0.1.0",
+        "description": "white background, dark text; the layout of simfilm-kit up to 0.1.0 with new curve colours",
         "colors": {"background": "#ffffff", "plot": "#ffffff", "text": "#11161c", "label": "#1d232b",
                    "muted": "#555c66", "axes": "#000000", "grid": "#e6e8eb", "ghost": "#b8bec7",
                    "reference": "#111111", "end_note": "#aa3333", "caption_text": "#11161c",

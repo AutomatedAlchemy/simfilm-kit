@@ -57,7 +57,9 @@ simrun repository (`docs/common.md` only links to it).
   shows no unit. A source without a unit next to one with a unit gives a warning.
 - Look: a storyboard names a `theme` (built-in `light`, `dark`, `contrast`, or a JSON file, or a
   list merged left to right over `light`). `new` writes `dark`; a storyboard without the key is
-  light, so old ones keep their pixels (tested against the 0.1.0 output). `film.py` draws every
+  light. Its layout, text sizes and line widths are those of 0.1.0, but the curve colours changed in 0.2.0
+  (unless the storyboard sets the old `series_colors`), and a `best` legend may move when it covered an end
+  marker or a guide label. No test compares with 0.1.0 output. `film.py` draws every
   colour, text size, line width and margin from the theme: a new drawn element takes them from
   there and has no colour or size of its own. The resolved theme is staged into the run as
   `inputs/theme*.json` with a sha256 in `params.theme`, which also holds the sha256 of the staged font and logo files; a changed theme, font or logo is refused on resume.
