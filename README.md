@@ -32,6 +32,46 @@ a contact sheet of equally spaced moments without rendering a video. `render` wr
 `demo.mp4` (1920 x 1080, 30 fps; `--draft` gives 854 x 480 at 15 fps). The storyboard of the
 GIF above is [docs/readme_demo_board.json](docs/readme_demo_board.json).
 
+### GIF, WebM and other shapes
+
+![The same three synthetic runs in a portrait film: images on top, curves below.](docs/readme_portrait.gif)
+
+This is the film from the top of the page as a portrait film. The data are synthetic
+(written by `simfilm-kit demo`). The first command copies the storyboard onto the new size, the
+second one renders it and writes the GIF:
+
+```bash
+simfilm-kit new docs/readme_demo_board.json --size portrait -o portrait.json
+simfilm-kit render portrait.json -o portrait.gif
+simfilm-kit render simfilm:last -o portrait.webm      # the same film as WebM, without rendering again
+```
+
+The ending of `-o` picks the format:
+
+| Ending | What you get |
+|---|---|
+| `.mp4` | H.264 at the size and frame rate of the storyboard |
+| `.gif` | at most 720 pixels on the long side, 12 fps, 128 colours, endless loop |
+| `.webm` | VP9 at the size and frame rate of the storyboard; needs `libvpx-vp9` in ffmpeg |
+
+The GIF above is 406 x 720 and 1.0 MB for 10 s. A GIF above 10 MB gives a warning. The WebM is only
+a little smaller than the MP4 (7 to 13 % in three test films). For a GIF with other settings see
+[docs/gif-recipe.md](docs/gif-recipe.md).
+
+`--size` takes these names, or `WIDTHxHEIGHT` in even numbers:
+
+| Name | Pixels | With `--draft` |
+|---|---|---|
+| `wide` or `16:9` (default) | 1920 x 1080 | 854 x 480 |
+| `square` or `1:1` | 1080 x 1080 | 480 x 480 |
+| `4:5` | 1080 x 1350 | 480 x 600 |
+| `portrait` or `9:16` | 1080 x 1920 | 480 x 854 |
+
+`new SOURCE ... --size square` starts a new storyboard in that shape. `new board.json --size square -o
+board-square.json` copies a finished one: only `size` and the places of the panels change. If the
+images would get too small, `new` stops and says so. The five panels above fit into `4:5` and
+`portrait`, but not into `square`.
+
 ### Themes
 
 ![The same synthetic film in four looks: light, dark, contrast and an invented lab theme with a serif font and a logo.](docs/readme_themes.png)
@@ -70,8 +110,8 @@ A storyboard without `theme` is light. Its layout, text sizes and line widths st
 curve colours are new, and a legend placed by "best" may move when it covered an end marker or a guide
 label. The six curve colours of 0.1.0 come back with a `series_colors` list in the storyboard; the
 legend may still move. A text colour, a curve or a reference
-line with low contrast, a logo that melts into its ground, or white frames in a dark film give a
-warning in the checks.
+line with low contrast, a logo that melts into its ground, white frames in a dark film or dark frames in a
+light one give a warning in the checks.
 Details, all values and the font and logo rules are in [docs/themes.md](docs/themes.md).
 
 ### With other kits
@@ -120,7 +160,8 @@ in an engine python with numpy, matplotlib and Pillow (Python 3.10 or newer): th
 venv with the python it runs under and installs `requirements-engine.txt`.
 
 `render` and `doctor` need `ffmpeg` and `ffprobe` with `libx264` as system programs
-(`sudo apt install ffmpeg`). Runs go to `~/simfilm/runs/` (`SIMFILM_RUNS`).
+(`sudo apt install ffmpeg`). A WebM also needs `libvpx-vp9`; `doctor` says whether it is there.
+Runs go to `~/simfilm/runs/` (`SIMFILM_RUNS`).
 
 ## Commands
 
@@ -129,20 +170,22 @@ simfilm-kit doctor                                      # ffmpeg, the engine pyt
 simfilm-kit info simfilm:last/tensile                   # what a film folder holds
 simfilm-kit new ./runs/t-1 -o board.json                # a storyboard from one or more sources
 simfilm-kit preview board.json -o sheet.png             # contact sheet
-simfilm-kit render board.json --draft -o draft.mp4      # MP4, 854 x 480; without --draft the storyboard size
+simfilm-kit render board.json --draft -o draft.mp4      # short side 480, 15 fps; without --draft the storyboard size
+simfilm-kit render board.json -o film.gif               # or film.webm, film.mp4
+simfilm-kit render render-3 -o film.gif                 # a finished render as GIF or WebM, no new rendering
 simfilm-kit export-manim --help                         # arrays for a Manim scene
 simfilm-kit import-video drop.mp4 --capture-fps 240 -o ~/simfilm/runs/drop-1   # a measured video as a source
 simfilm-kit --print-skill                               # the full command list
 ```
 
-`-o` must end in the format the command writes: `.mp4` for `render`, `.png` for `preview`,
-`.json` for `new` (any case). Anything else exits with code 2 before the command starts.
+`-o` must end in a format the command writes: `.mp4`, `.gif` or `.webm` for `render`, `.png` for
+`preview`, `.json` for `new` (any case). Anything else exits with code 2 before the command starts.
 `render` and `preview` also accept a folder that already exists; the file then gets the name
-of the run. `render` writes MP4 only. For a GIF, convert the MP4 afterwards:
+of the run, and `render` writes an MP4. A GIF or WebM needs a file name.
 
-```bash
-ffmpeg -i film.mp4 -vf "fps=15,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" film.gif
-```
+`render RUN -o film.gif` converts the MP4 of a finished render. `RUN` is a run name such as
+`render-3`, `simfilm:last` for the newest render, or a run folder. `simfilm-kit runs` lists the
+names. If only the conversion fails, the MP4 stays in the run folder.
 
 `import-video` splits a measured video (for example a phone slow-motion clip) into a `film/`
 folder of kind `frames` inside a run folder, so it can stand next to simulation runs. Frame n
@@ -153,6 +196,8 @@ from the t of the curves file. If that t is already on the film's clock, add
 `--film-clock-curves` and t is copied unchanged. It needs ffmpeg 5.1 or
 newer and ffprobe, but no engine python.
 
+What changed in each version is in [docs/themes.md](docs/themes.md#changed-in-030).
+
 ## Limits
 
 - No audio or narration.
@@ -161,7 +206,7 @@ newer and ffprobe, but no engine python.
 ## Tests and licence
 
 ```bash
-python3 -m pytest -q -p no:cacheprovider   # offline, about 30 s
+python3 -m pytest -q -p no:cacheprovider   # offline, about 10 s without the engine, 5 min with it
 ```
 
 Tests that need the engine skip when no engine python is found.

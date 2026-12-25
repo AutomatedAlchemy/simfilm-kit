@@ -19,7 +19,12 @@ simrun repository (`docs/common.md` only links to it).
 | `formats.py` | both sides, stdlib only (a worker file) | GIF and WebM from `film.mp4`: sizes, ffmpeg commands, checks, temporary files |
 | `demo.py` | engine | three synthetic sources: diffusing profile, coarsening field, tensile PNG frames |
 | `simrun.py` | both | same bytes as `simrun.py` in the simrun repository; never edit |
+| `docs/readme_*`, `docs/gif-recipe.md` | | README pictures, their storyboards and the commands that made them |
 | `data/demo-storyboard.json` | | example storyboard on the demo sources |
+
+Version: `KIT_VERSION` in `main.py`. The changes of each version are in `docs/themes.md`
+(`## Changed in X`). The skill description is at the limit of 1536 characters: a new phrase
+needs room, and no phrase is cut without asking.
 
 ## What a new host needs
 
@@ -118,7 +123,8 @@ simrun repository (`docs/common.md` only links to it).
   Ending `.mp4`, `.gif` or `.webm` (any case). The worker writes `film.mp4`, then `film.gif`
   or `film.webm` next to it (`formats.py`): GIF in a 720 x 720 box with even sides, 12 fps,
   128 colours, no dither, two passes; WebM VP9 `-crf 36 -deadline realtime`, full size and
-  rate; `-threads 2`. Temporary files sit in the target's folder and go away on error. The
+  rate (7 to 13 % smaller than the MP4 in three test films); `-threads 2`. Temporary files sit
+  in the target's folder and go away on error. The
   target is replaced only after the checks passed. `render RUN -o x.gif` (a run name,
   `simfilm:last` or a run folder) converts the finished run's `film.mp4` without a new run;
   it exits 2 without `-o`, with a folder or `.mp4`, `--draft`, `--theme`, an unfinished run or
@@ -181,7 +187,7 @@ python3 -m pytest -q -p no:cacheprovider
 SIMFILM_SLOW=1 python3 -m pytest -q    # 20 s final render, every skill command literally
 ```
 
-Default suite: offline, about 30 s without the venv, about 75 s with it. Without numpy,
+Default suite: offline, about 10 s without the venv, about 5 min with it (on a busy 6-core host). Without numpy,
 matplotlib or Pillow, or without an engine python, the tests that need them skip. ffmpeg
 tests skip without ffmpeg. Tests set `SIMFILM_RUNS` to `tmp_path` and
 `SIMFILM_MIN_FREE_GB=0`; the setup-venv tests replace `subprocess.run` with a fake.
