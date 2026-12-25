@@ -1,0 +1,136 @@
+{
+ "version": 1,
+ "lang": "en",
+ "theme": "dark",
+ "size": [
+  1080,
+  1920
+ ],
+ "fps": 30,
+ "duration_s": 10,
+ "title": "simfilm: three runs, one clock",
+ "sync": {
+  "quantity": "t",
+  "from": 0,
+  "to": 200,
+  "segments": [],
+  "mixed_units": true
+ },
+ "panels": [
+  {
+   "id": "a",
+   "kind": "profile",
+   "source": "simfilm:last/diffusion",
+   "rect": [
+    0.01,
+    0.3962,
+    0.484,
+    0.266
+   ],
+   "sync_column": "t",
+   "label": "diffusion, explicit scheme",
+   "profile": {
+    "ylim": null,
+    "reference": true,
+    "xlabel": "x in µm",
+    "ylabel": "concentration c"
+   }
+  },
+  {
+   "id": "b",
+   "kind": "field",
+   "source": "simfilm:last/coarsening",
+   "rect": [
+    0.01,
+    0.0573,
+    0.484,
+    0.3321
+   ],
+   "sync_column": "t",
+   "label": "Allen-Cahn coarsening",
+   "field": {
+    "cmap": "RdBu_r",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": true,
+    "label": "φ"
+   }
+  },
+  {
+   "id": "c",
+   "kind": "frames",
+   "source": "simfilm:last/tensile",
+   "rect": [
+    0.506,
+    0.1072,
+    0.484,
+    0.2323
+   ],
+   "sync_column": "t",
+   "label": "tensile test"
+  },
+  {
+   "id": "curve1",
+   "kind": "curve",
+   "source": "simfilm:last/coarsening",
+   "rect": [
+    0.506,
+    0.3962,
+    0.484,
+    0.266
+   ],
+   "sync_column": "t",
+   "label": "domain size L (Allen-Cahn)",
+   "curve": {
+    "x": "t",
+    "y": "L",
+    "xscale": 1,
+    "logx": false,
+    "logy": false,
+    "ghost": true,
+    "xlabel": "t (arbitrary units)",
+    "ylabel": "L",
+    "label": "Allen-Cahn",
+    "guides": []
+   }
+  },
+  {
+   "id": "curve2",
+   "kind": "curve",
+   "source": "simfilm:last/tensile",
+   "rect": [
+    0.01,
+    0.6689,
+    0.98,
+    0.266
+   ],
+   "sync_column": "t",
+   "label": "tensile stress",
+   "curve": {
+    "x": "t",
+    "y": "sigma_xx_GPa",
+    "xscale": 1,
+    "logx": false,
+    "logy": false,
+    "ghost": true,
+    "xlabel": "time in ps",
+    "ylabel": "stress in GPa",
+    "label": "tensile test",
+    "guides": []
+   }
+  }
+ ],
+ "captions": [
+  {
+   "from": 0,
+   "to": 100,
+   "text": "three runs, three clocks, one film"
+  },
+  {
+   "from": 100,
+   "to": 200,
+   "text": "the diffusion run has ended and holds its last frame"
+  }
+ ],
+ "footer": "synthetic demo data from simfilm-kit demo, not a measurement"
+}
