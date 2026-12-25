@@ -17,6 +17,7 @@ import json
 import math
 import os
 import re
+import stat
 from pathlib import Path
 
 try:
@@ -359,6 +360,15 @@ def logo_problem(path, kind: str) -> str:
     return ""
 
 
+def _is_file(path: Path) -> bool:
+    """Whether path is a file. Raises OSError when its folder cannot be entered. Path.is_file()
+    does so only up to Python 3.13, and says False from 3.14 on."""
+    try:
+        return stat.S_ISREG(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
 def _need_font_file(ctx, path, value) -> str:
     if not isinstance(value, str) or not value:
         _fail(f"{ctx.where(path)}: needs the path of a .ttf or .otf file, got {value!r}")
@@ -371,7 +381,7 @@ def _need_font_file(ctx, path, value) -> str:
     full = _resolve_path(ctx, value)
     if ctx.check_files:
         try:
-            found = full.is_file()
+            found = _is_file(full)
         except OSError as exc:
             _fail(f"{ctx.where(path)}: {value!r} cannot be used as a font: "
                   f"it cannot be read ({exc.strerror or exc})")
@@ -422,7 +432,7 @@ def _normalize_logo(ctx, value):
     full = _resolve_path(ctx, name)
     if ctx.check_files:
         try:
-            found = full.is_file()
+            found = _is_file(full)
             kind = logo_kind(full) if found else ""
         except OSError as exc:
             _fail(f"{ctx.where('logo.file')}: {name!r} cannot be used as a logo: "
@@ -528,7 +538,7 @@ def read_theme_file(path) -> dict:
     """The JSON object of a theme file, or a BoardError."""
     path = Path(path)
     try:
-        if not path.is_file():
+        if not _is_file(path):
             _fail(f"theme {path}: no such file")
         data = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as exc:
@@ -554,14 +564,22 @@ def _file_layer(path: Path, check_files=True) -> dict:
 def _named_layer(name: str) -> dict:
     if name in BUILTIN:
         own = folder() / f"{name}.json"
-        if own.is_file():
+        try:
+            found = _is_file(own)
+        except OSError:                                  # a folder that cannot be entered has no say here
+            found = False
+        if found:
             _fail(f"{own}: {name!r} is a built-in theme; rename the file")
         return {"kind": "built-in", "name": name, "data": _builtin_layer(name)}
     if not NAME_RE.match(name):
         _fail(f"theme {name!r}: not a theme name (a-z, 0-9, _ and -, at most 40 characters) and not a "
               f"path; a path has a / or ends in .json")
     own = folder() / f"{name}.json"
-    if own.is_file():
+    try:
+        found = _is_file(own)
+    except OSError as exc:
+        _fail(f"theme {own}: {exc.strerror or exc}")
+    if found:
         return _file_layer(own)
     similar = difflib.get_close_matches(name, list(BUILTIN) + [p.stem for p in _own_files()], n=3)
     hint = f"; similar: {', '.join(similar)}" if similar else ""
@@ -578,7 +596,7 @@ def _builtin_layer(name: str) -> dict:
 def _own_files() -> list:
     d = folder()
     try:
-        return sorted(p for p in d.glob("*.json") if p.is_file())
+        return sorted(p for p in d.glob("*.json") if _is_file(p))
     except OSError:
         return []
 

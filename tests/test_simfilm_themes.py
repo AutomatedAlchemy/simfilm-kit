@@ -329,6 +329,19 @@ def test_a_file_in_a_closed_folder_is_an_error_message_and_the_theme_is_still_li
         closed.chmod(0o700)
 
 
+def test_a_theme_folder_that_cannot_be_entered_stops_only_the_own_themes(folder):
+    write(folder / "plain.json", {"colors": {"background": "#ffffff"}})
+    folder.chmod(0)
+    try:
+        if os.access(folder, os.X_OK):
+            pytest.skip("the folder can be entered in spite of mode 0 (running as root)")
+        assert themes.load_layers("dark", ".")[0]["kind"] == "built-in"
+        assert "plain.json: Permission denied" in error("plain")
+        assert [t["name"] for t in themes.list_themes()] == list(themes.BUILTIN)
+    finally:
+        folder.chmod(0o700)
+
+
 def test_error_font_family_name_says_where_fonts_lie():
     assert error({"font": "Arial"}) == (
         "theme.font: 'Arial' is not a .ttf or .otf file. Give the file; fonts lie in "
