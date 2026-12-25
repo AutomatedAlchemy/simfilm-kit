@@ -1,8 +1,8 @@
 """Frame composition of simfilm: one matplotlib figure, updated per output frame.
 
 Runs under the engine python (numpy, matplotlib, Pillow). The storyboard rules live in
-board.py; this module draws them. The figure is always 10.8 inches high and the dpi is
-height / 10.8, so a draft (854 x 480) and a final film (1920 x 1080) share one layout and
+board.py; this module draws them. The short side of the figure is always 10.8 inches and the
+dpi is the short side / 10.8, so a draft (854 x 480) and a final film (1920 x 1080) share one layout and
 differ only in pixel density.
 """
 from __future__ import annotations
@@ -31,7 +31,6 @@ from matplotlib.transforms import Bbox  # noqa: E402
 import board  # noqa: E402
 import themes  # noqa: E402
 
-FIG_H_IN = 10.8
 FONT = "DejaVu Sans"           # has ä ö ü ß σ µ τ and the other glyphs German labels need
 # The nine text sizes at text_scale 1. A composer draws with comp.sizes, which are these
 # times its theme's text_scale; colours and widths come from the theme as well.
@@ -65,6 +64,8 @@ LOGO_MAX_WIDTH = 0.2           # of the frame width
 LOGO_PLATE_PAD = 0.06          # in; the plate is wider than the logo by this on each side
 LOGO_SIDE = 0.18               # in, as the title
 LOGO_GAP = 0.2                 # in between the logo and the text beside it
+HEADER_TITLE_TOP_IN = 0.16     # in from the top to the title
+HEADER_LINE_GAP_IN = 0.06      # in between the title line and the readout line of a stacked header
 MIN_CONTRAST_TEXT = 4.5
 MIN_CONTRAST_LINE = 3.0
 MIN_CONTRAST_LOGO = 2.0
@@ -984,8 +985,9 @@ class Composer:
         self.readout_plan = board.readout_plan(board_dict, films, self.tau_from, self.tau_to)
         self.tau_spec = self.readout_plan["spec"]
         w, h = self.size
-        self.dpi = h / FIG_H_IN
-        self.fig_in = (w / self.dpi, FIG_H_IN)
+        self.dpi, fw_in, fh_in = board.fig_geometry(self.size)
+        self.fig_in = (fw_in, fh_in)
+        self.stacked = board.is_stacked(self.size)
         self.fig = Figure(figsize=self.fig_in, dpi=self.dpi, facecolor=self.colors["background"])
         self.canvas = FigureCanvasAgg(self.fig)
         self.renderer = self.canvas.get_renderer()
@@ -1047,16 +1049,28 @@ class Composer:
         fig = self.fig
         fw, fh = self.fig_in
         self.q_label = (self.readout_plan["label"], self.readout_plan["unit"])
-        self.readout = fig.text(1 - 0.18 / fw, 1 - 0.2 / fh, "", ha="right", va="top",
-                                fontsize=self.sizes["readout"], color=self.colors["text"], family="DejaVu Sans Mono",
-                                parse_math=False)
+        # wide: the readout at the top right, the title beside it. Stacked (square, portrait): the
+        # title over the full width and the readout in a line of its own below it, on the left
+        self.readout_top = HEADER_TITLE_TOP_IN
+        if self.stacked and self.board.get("title"):
+            self.readout_top += self.sizes["title"] * 1.2 / 72 + HEADER_LINE_GAP_IN
+        elif self.stacked:
+            self.readout_top = 0.2
+        if self.stacked:
+            self.readout = fig.text(0.18 / fw, 1 - self.readout_top / fh, "", ha="left", va="top",
+                                    fontsize=self.sizes["readout"], color=self.colors["text"],
+                                    family="DejaVu Sans Mono", parse_math=False)
+        else:
+            self.readout = fig.text(1 - 0.18 / fw, 1 - 0.2 / fh, "", ha="right", va="top",
+                                    fontsize=self.sizes["readout"], color=self.colors["text"],
+                                    family="DejaVu Sans Mono", parse_math=False)
         self.title_cut = None
         self.logo_r = self.logo_b = 0.0         # in, taken from the right end of the title or footer
         self.logo_box = None
         self.logo_pixels = None
         if self.theme.get("logo"):
             self._logo(fig)
-        if self.logo_r:
+        if self.logo_r and not self.stacked:
             self.readout.set_x(1 - (LOGO_SIDE + self.logo_r) / fw)
         if self.board.get("title"):
             self._title(fig, fw)
@@ -1085,16 +1099,19 @@ class Composer:
         with Image.open(cfg["file"]) as im:
             im = im.convert("RGBA")
         top = cfg["place"] == "top right"
-        scale = min(h * (LOGO_TOP_HEIGHT if top else LOGO_BOTTOM_HEIGHT) / im.height,
+        short = min(w, h)
+        scale = min(short * (LOGO_TOP_HEIGHT if top else LOGO_BOTTOM_HEIGHT) / im.height,
                     LOGO_MAX_WIDTH * w / im.width)
         size = (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
         im = im.convert("RGBa").resize(size, Image.LANCZOS).convert("RGBA")
         arr = np.asarray(im)
         x = w - round(LOGO_SIDE * self.dpi) - size[0]
-        if top:
+        if top and self.stacked:                  # level with the title line of the two-line header
+            y = round(h - (HEADER_TITLE_TOP_IN + self.sizes["title"] * 0.6 / 72) * self.dpi - size[1] / 2)
+        elif top:
             y = round(h - 0.085 * h / 2 - size[1] / 2)        # centred in the band above the panels
         else:
-            y = round(0.02 * h)
+            y = round(0.02 * short)
         if cfg.get("plate"):
             pad = LOGO_PLATE_PAD * self.dpi
             fig.add_artist(Rectangle(((x - pad) / w, (y - pad) / h), (size[0] + 2 * pad) / w,
@@ -1228,8 +1245,11 @@ class Composer:
         self.readout.set_text(max(texts, key=len))         # monospace: the longest is the widest
         read_px = self.readout.get_window_extent(self.renderer).width
         self.readout.set_text("")
-        max_px = fw * self.dpi - read_px - 0.18 * 2 * self.dpi - 0.4 * self.dpi \
-            - self.logo_r * self.dpi
+        if self.stacked:
+            max_px = fw * self.dpi - 0.18 * 2 * self.dpi - self.logo_r * self.dpi
+        else:
+            max_px = fw * self.dpi - read_px - 0.18 * 2 * self.dpi - 0.4 * self.dpi \
+                - self.logo_r * self.dpi
         full = self.board["title"]
         title = fig.text(0.18 / fw, 1 - 0.16 / self.fig_in[1], full, ha="left", va="top",
                          fontsize=self.sizes["title"], fontweight="bold", color=self.colors["text"],
@@ -1305,6 +1325,22 @@ def caption_overlaps(comp: Composer) -> list:
     return out
 
 
+def shape_warning(comp: Composer):
+    """layout_shape: a square or portrait film whose panels still sit where `new` puts them in a
+    wide film (top 0.085, bottom 0.92). Only `size` was changed; the panels are not made for it."""
+    if not comp.stacked or not comp.panels:
+        return None
+    tops = [p.spec["rect"][1] for p in comp.panels]
+    bottoms = [p.spec["rect"][1] + p.spec["rect"][3] for p in comp.panels]
+    if abs(min(tops) - board.WIDE_TOP) > 0.0005 or abs(max(bottoms) - board.WIDE_BOTTOM) > 0.0005:
+        return None
+    w, h = comp.board["size"]
+    return {"name": "layout_shape", "value": 1, "warn_hi": 0,
+            "text": f"size is {w} x {h}, but the panels sit where a wide film has them, so the header and "
+                    f"the bottom have no room; copy the storyboard onto this size: "
+                    f"`new STORYBOARD.json --size {w}x{h} -o NEW.json`"}
+
+
 def layout_warnings(comp: Composer) -> list:
     """Warnings about the drawn layout: [{name, value, warn_lo, warn_hi, text}].
 
@@ -1350,6 +1386,9 @@ def layout_warnings(comp: Composer) -> list:
                             "text": f"panel {p.spec['id']}: the legend covers {', '.join(hidden)}; "
                                     f"give legend_loc another place (\"outside\" puts it beside the axes)"})
     out += theme_warnings(comp)
+    shape = shape_warning(comp)
+    if shape:
+        out.append(shape)
     w_px, h_px = comp.size
     for p in comp.panels:
         if isinstance(p, TextPanel):

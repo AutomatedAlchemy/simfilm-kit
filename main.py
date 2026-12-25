@@ -69,10 +69,12 @@ once. Render, preview, export-manim and demo each write a run folder in
 {CMD} info simfilm:last/tensile                 # kind, frames, columns with ranges, size
 {CMD} new simfilm:last/diffusion simfilm:last/coarsening simfilm:last/tensile -o demo-board.json --sync t --mixed-units --title "simfilm demo"   # demo runs use s, no unit, ps
 {CMD} preview demo-board.json -o demo-sheet.png --n 12   # contact sheet: 12 equally spaced moments
-{CMD} render demo-board.json --draft -o demo-draft.mp4   # 854 x 480, 15 fps
+{CMD} render demo-board.json --draft -o demo-draft.mp4   # short side 480 (854 x 480), 15 fps
 {CMD} render demo-board.json -o demo.mp4                 # 1920 x 1080, 30 fps, libx264 -crf 18
 {CMD} render demo-board.json -o demo.gif                 # renders, then also writes the GIF (720 px box, 12 fps)
 {CMD} render simfilm:last -o demo.webm                   # a finished render: no new rendering, only the WebM
+{CMD} new simfilm:last/tensile --size portrait -o phone.json --sync t   # 1080 x 1920; also square, 4:5, WIDTHxHEIGHT
+{CMD} new demo-board.json --size square -o demo-square.json   # the same storyboard on another size, new panel places
 {CMD} export-manim simfilm:last/coarsening -o manim-data  # manim-data/coarsening.npz for manim-kit's sim template
 {CMD} runs                                      # run folders; also status, wait, cancel, resume, collect
 ```
@@ -102,6 +104,21 @@ starts no run and leaves the run folder as it is. It exits 2 without `-o`, with 
 argument that is not a run is read as a storyboard path, so a typo says "no such storyboard".
 `preview -o` must end in `.png` (or name an existing folder) and `new -o` in `.json`, with the
 same exit code. A cancelled render continues from its finished 5-second chunks: `{CMD} resume RUN`.
+
+Sizes: `new --size` (and `"size"` in the storyboard) takes `wide` or `16:9` (1920 x 1080, the
+default), `square` or `1:1` (1080 x 1080), `4:5` (1080 x 1350), `portrait` or `9:16` (1080 x 1920) or
+`WIDTHxHEIGHT` (even numbers, 64 to 7680); `new` writes the pixels. The figure is 10.8 in on its
+short side, so text keeps its size relative to it, and `--draft` makes the short side 480 (854 x
+480, 480 x 480, 480 x 600, 480 x 854). A film below a width to height ratio of 1.25 (square, 4:5,
+portrait) has a header of two lines (title, then the readout under it), 1.25 in of room at the
+bottom, and `new` stacks its panels: images on top, curves and profiles below, the colour bar under
+a field where that makes it larger. A size where an image would be under 2 in makes `new` stop with
+exit 2 ("too many panels for this size"). Changing `size` of a finished wide storyboard keeps the
+old panel places and gives the warning `layout_shape`. `{CMD} new board.json --size portrait -o
+board-portrait.json` copies the storyboard: only `size` and each panel's `rect` change, every other
+field stays word for word. It needs `--size`, takes no further sources (exit 2), and an `-o` that
+names the input needs `--force`. An old storyboard with a portrait size set by hand looks different
+now, because the scale comes from the short side.
 
 `preview` draws its tiles from the storyboard and the sources with the same code that
 `render` uses, at the tile size; it does not read an MP4. A storyboard change shows in the
@@ -1051,10 +1068,88 @@ def cmd_themes(args) -> int:
     return 0
 
 
+def _usage_if_too_many(exc: BoardError) -> BoardError:
+    """The panels do not fit the size: a command line that cannot work, exit code 2."""
+    return UsageError(str(exc)) if str(exc) == board.TOO_MANY_PANELS else exc
+
+
+def _storyboard_argument(specs: list):
+    """The path of the storyboard when the arguments of `new` name one (an existing .json file:
+    a source is never a file), else None. A storyboard together with other arguments is refused."""
+    found = [Path(s).expanduser() for s in specs if s.lower().endswith(".json") and Path(s).expanduser().is_file()]
+    if not found:
+        return None
+    if len(specs) > 1:
+        raise UsageError("new: give one storyboard to copy or a list of sources, not both")
+    return found[0]
+
+
+def copy_storyboard(args, path: Path, out: Path) -> int:
+    """`new STORYBOARD.json --size S -o OUT.json`: the storyboard on another size. Only `size` and
+    the `rect` of each panel change; every other key stays as it is, also keys this version does
+    not know. The input is read completely before OUT is written."""
+    if args.size is None:
+        raise UsageError(f"new {path.name}: needs --size, the size of the copy ({board.size_names()})")
+    for flag, given in (("--sync", args.sync), ("--title", args.title), ("--theme", args.theme),
+                        ("--lang", args.lang), ("--mixed-units", args.mixed_units)):
+        if given:
+            raise UsageError(f"new {path.name}: {flag} does not apply when a storyboard is copied; "
+                             f"only the size and the panel places change")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise BoardError(f"{path} is not valid JSON: {exc}") from None
+    panels = data.get("panels") if isinstance(data, dict) else None
+    if not isinstance(panels, list) or not panels or not all(isinstance(p, dict) for p in panels):
+        raise BoardError(f"{path}: not a storyboard (panels: needs a list of panels)")
+    mfac = 1.0
+    if data.get("theme") is not None:
+        mfac = themes.margin_factor(themes.resolve(themes.load_layers(data["theme"], path.parent))["text_scale"])
+    entries, order = [], []
+    for kind in (False, True):                        # the panels that are not curves, then the curves
+        for i, p in enumerate(panels):
+            if (p.get("kind") == "curve") != kind:
+                continue
+            film = None
+            if p.get("kind") in ("field", "frames"):
+                if not isinstance(p.get("source"), str):
+                    raise BoardError(f"{path}: panel {p.get('id')!r} needs a source")
+                film = resolve_source(p["source"], base_dir=path.parent)["film"]
+            order.append(i)
+            if not kind:
+                entries.append((p.get("kind"), bool(p.get("label")), film))
+    try:
+        rects = board.panel_rects(args.size, entries, len(order) - len(entries), mfac)
+    except BoardError as exc:
+        raise _usage_if_too_many(exc) from None
+    data["size"] = list(args.size)
+    for i, rect in zip(order, rects):
+        panels[i]["rect"] = rect
+    out.parent.mkdir(parents=True, exist_ok=True)
+    simrun.write_text(out, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+    if args.json:
+        print(json.dumps({"storyboard": str(out.resolve()), "panels": len(panels), "size": list(args.size)}, indent=1))
+        return 0
+    print(f"storyboard: {out.resolve()}")
+    print(f"size {args.size[0]} x {args.size[1]}; the panel places are new, everything else is copied. "
+          f"Next: {KIT.cmd} preview {out} -o sheet.png")
+    return 0
+
+
+def _size_arg(text: str) -> tuple:
+    try:
+        return board.parse_size(text)
+    except BoardError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def cmd_new(args) -> int:
     out = Path(args.output).expanduser()
     if out.exists() and not args.force:
         raise BoardError(f"{out} exists; pass --force to replace it")
+    copied = _storyboard_argument(args.sources)
+    if copied is not None:
+        return copy_storyboard(args, copied, out)
     sources = []
     for spec in args.sources:
         rec = resolve_source(spec)
@@ -1065,8 +1160,12 @@ def cmd_new(args) -> int:
     spec, theme_note = _new_theme(args.theme, out)
     mfac = themes.margin_factor(themes.resolve(themes.load_layers(
         spec, out.parent.resolve() if args.theme else Path.cwd()))["text_scale"])
-    b = board.new_board(sources, sync=args.sync, title=args.title, mixed_units=args.mixed_units,
-                        language=args.lang, theme=spec, mfac=mfac)
+    try:
+        b = board.new_board(sources, sync=args.sync, title=args.title, mixed_units=args.mixed_units,
+                            language=args.lang or "de", theme=spec, mfac=mfac,
+                            size=args.size or board.SIZE_NAMES["wide"])
+    except BoardError as exc:
+        raise _usage_if_too_many(exc) from None
     films = {spec_: f for spec_, f in sources}
     rng = board.check_sources(b, films)
     _warn(rng)
@@ -1586,9 +1685,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mixed-units", action="store_true",
                    help="allow sources whose sync quantity has different units (the readout then "
                         "shows no unit)")
-    p.add_argument("--lang", choices=board.LANGS, default="de",
+    p.add_argument("--lang", choices=board.LANGS,
                    help="language of the film: de (default; decimal comma, end note \"Ende des Laufs\") "
                         "or en")
+    p.add_argument("--size", type=_size_arg, metavar="SIZE",
+                   help=f"size of the film: {board.size_names()} (default: wide, 1920 x 1080). With a "
+                        f"storyboard instead of sources (new board.json --size portrait -o other.json) "
+                        f"the copy has this size and new panel places; everything else is copied")
     p.add_argument("--theme", metavar="T",
                    help="theme of the film: a name (light, dark, contrast, or a file NAME.json in the "
                         "theme folder), a .json file, or several joined by commas, later ones on top "
@@ -1600,7 +1703,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("render", help="render a storyboard as an MP4, GIF or WebM; or convert a finished run")
     p.add_argument("storyboard", help="the storyboard JSON, or a finished render run (render-3, simfilm:last, "
                                       "a run folder) to convert its film with -o FILE.gif or FILE.webm")
-    p.add_argument("--draft", action="store_true", help="854 x 480 at 15 fps instead of the storyboard size")
+    p.add_argument("--draft", action="store_true", help="short side 480 at 15 fps instead of the storyboard size (854 x 480 for a wide film)")
     p.add_argument("-o", "--output", help="also write the film here: a name ending in .mp4 (a copy of film.mp4), "
                                          ".gif (720 px box, 12 fps) or .webm, or an existing folder (MP4). "
                                          "With a finished run as the argument: only .gif or .webm, no rendering")

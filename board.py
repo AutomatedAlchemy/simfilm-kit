@@ -72,8 +72,19 @@ def field_margins(has_axes: bool, mfac: float = 1.0) -> tuple:
 MIN_FRAMES_PER_S = 5.0        # warn below this many different source frames per film second
 MIN_FILL = 0.6                # warn when a panel's drawing fills less of its rect
 SCALE_TOLERANCE = 0.1         # field panels with the same unit: px per unit within 10 %
-DRAFT_SIZE = (854, 480)
+DRAFT_SHORT = 480            # a draft has this many pixels on its short side
 DRAFT_FPS = 15
+FIG_SHORT_IN = 10.8          # the short side of the figure in inches: dpi = short side / 10.8
+STACKED_BELOW = 1.25         # width / height below this: header in two lines, panels stacked
+HEADER_IN = 1.1              # height of the two-line header (inches, at text_scale 1)
+BOTTOM_IN = 1.25             # room for a two-line caption and the footer (inches)
+MIN_STACK_IMAGE_IN = 2.0     # `new` refuses a layout whose smallest image would be smaller
+MIN_STACK_CURVE_IN = 3.4     # a curve panel of a stacked layout is at least this high
+SIZE_NAMES = {"wide": (1920, 1080), "16:9": (1920, 1080), "square": (1080, 1080),
+              "1:1": (1080, 1080), "4:5": (1080, 1350), "portrait": (1080, 1920),
+              "9:16": (1080, 1920)}
+SIZE_MIN, SIZE_MAX = 64, 7680
+WIDE_TOP, WIDE_BOTTOM = 0.085, 0.92     # the band the panels of a wide film take (fit_layout)
 MAX_FPS = 120
 MAX_FRAMES = 20000
 # Colour map names of matplotlib 3.10 and 3.11 (3.11 adds only okabe_ito, left out; each also exists with the suffix "_r"). main.py has
@@ -162,12 +173,14 @@ def validate(board) -> dict:
     if board.get("version") != STORYBOARD_VERSION:
         raise BoardError(f"version: must be {STORYBOARD_VERSION}, got {board.get('version')!r}")
     size = board.get("size")
+    if isinstance(size, str):
+        board["size"] = size = list(parse_size(size))        # a name means its pixels
     if (not isinstance(size, list) or len(size) != 2
             or not all(isinstance(v, int) and not isinstance(v, bool) for v in size)):
-        raise BoardError(f"size: needs [width, height] in pixels, got {size!r}")
+        raise BoardError(f"size: needs [width, height] in pixels or a name ({size_names()}), got {size!r}")
     for name, v in zip(("width", "height"), size):
-        if v < 64 or v > 7680:
-            raise BoardError(f"size: {name} {v} is outside 64..7680")
+        if v < SIZE_MIN or v > SIZE_MAX:
+            raise BoardError(f"size: {name} {v} is outside {SIZE_MIN}..{SIZE_MAX}")
         if v % 2:
             raise BoardError(f"size: {name} {v} is odd; H.264 with yuv420p needs even sizes")
     _need_num("fps", board.get("fps"), positive=True)
@@ -405,13 +418,65 @@ def overlap(a, b) -> float:
     return max(dx, 0.0) * max(dy, 0.0)
 
 
+def size_names() -> str:
+    return "wide or 16:9, square or 1:1, 4:5, portrait or 9:16, or WIDTHxHEIGHT"
+
+
+def parse_size(text: str) -> tuple:
+    """(width, height) of a size name (wide, square, 4:5, portrait, ...) or of WIDTHxHEIGHT.
+    Raises BoardError with the list of names."""
+    key = str(text).strip().lower().replace("×", "x")
+    if key in SIZE_NAMES:
+        return SIZE_NAMES[key]
+    parts = key.split("x")
+    if len(parts) == 2 and all(p.isdigit() for p in parts):
+        w, h = int(parts[0]), int(parts[1])
+        for name, v in (("width", w), ("height", h)):
+            if v < SIZE_MIN or v > SIZE_MAX:
+                raise BoardError(f"size {text!r}: {name} {v} is outside {SIZE_MIN}..{SIZE_MAX}; use {size_names()}")
+            if v % 2:
+                raise BoardError(f"size {text!r}: {name} {v} is odd; H.264 with yuv420p needs even sizes; use {size_names()}")
+        return w, h
+    raise BoardError(f"size {text!r}: not a size; use {size_names()}")
+
+
+def even_div(n: int, d: int = 1) -> int:
+    """n / d rounded to the nearest even number, halves upwards (405 becomes 406); at least 2."""
+    return max(2, (n + d) // (2 * d) * 2)
+
+
+def fig_geometry(size) -> tuple:
+    """(dpi, figure width in inches, figure height in inches). The short side of the figure is
+    always 10.8 in, so a draft and a final film share one layout. A wide film is 10.8 in high."""
+    w, h = int(size[0]), int(size[1])
+    if w >= h:
+        dpi = h / FIG_SHORT_IN
+        return dpi, w / dpi, FIG_SHORT_IN
+    dpi = w / FIG_SHORT_IN
+    return dpi, FIG_SHORT_IN, h / dpi
+
+
+def is_stacked(size) -> bool:
+    """True for a square or portrait film (width / height below 1.25): the header has two lines
+    and `new` stacks the panels."""
+    return size[0] / size[1] < STACKED_BELOW
+
+
+def draft_size(size) -> list:
+    """The size of a draft: the short side becomes 480, the long side follows, both rounded to
+    the nearest even number (1920 x 1080 gives 854 x 480, 1080 x 1920 gives 480 x 854)."""
+    w, h = int(size[0]), int(size[1])
+    short = min(w, h)
+    return [even_div(w * DRAFT_SHORT, short), even_div(h * DRAFT_SHORT, short)]
+
+
 def frame_count(fps, duration_s) -> int:
     return int(round(float(fps) * float(duration_s)))
 
 
 def output_settings(board: dict, draft: bool) -> dict:
     """Size, fps, duration and frame count of a render."""
-    size = list(DRAFT_SIZE) if draft else list(board["size"])
+    size = draft_size(board["size"]) if draft else list(board["size"])
     fps = DRAFT_FPS if draft else board["fps"]
     return {"size": size, "fps": fps, "duration_s": float(board["duration_s"]),
             "frames": frame_count(fps, board["duration_s"]), "draft": bool(draft)}
@@ -1346,50 +1411,67 @@ def _positive(film, x: str, y: str) -> bool:
     return bool(pts) and all(b > 0 for b in pts)
 
 
-def image_aspect(film, mfac: float = 1.0):
-    """(width / height of the drawn image, horizontal and vertical margin in pixels at
-    1080p) for a field or frames source; None for a profile (no fixed aspect). mfac is the
-    margin factor of the theme (themes.margin_factor)."""
-    dpi = 100.0
-    label = LABEL_IN * dpi
+def image_geometry(film, mfac: float = 1.0):
+    """(aspect, margins, colour_bar) of a field or frames source, or None for a profile and for
+    a source whose size cannot be read. aspect = width / height of the drawn image, margins =
+    (left, bottom, right, top) in inches (field_margins, FRAMES_MARGINS), colour_bar = True for
+    a field (its colour bar sits at the right, or below when that leaves a larger image)."""
     try:
         if film.kind == "field":
             _, shape = npy_shape(film.dir / "field.npy")
             ext = film.meta.get("extent")
             if isinstance(ext, list) and len(ext) == 4 and all(_is_num(v) for v in ext) \
                     and ext[1] != ext[0] and ext[3] != ext[2]:
-                aspect, m = abs(ext[1] - ext[0]) / abs(ext[3] - ext[2]), field_margins(True, mfac)
-            else:
-                aspect, m = shape[2] / shape[1], field_margins(False, mfac)
-        elif film.kind == "frames":
+                return abs(ext[1] - ext[0]) / abs(ext[3] - ext[2]), field_margins(True, mfac), True
+            return shape[2] / shape[1], field_margins(False, mfac), True
+        if film.kind == "frames":
             first = film.rows[0][film.header.index("file")]
             w, h = png_size(film.dir / (f"{first:g}" if isinstance(first, float) else str(first)))
-            aspect, m = w / h, FRAMES_MARGINS
-        else:
-            return None
+            return w / h, FRAMES_MARGINS, False
     except (BoardError, OSError, ValueError, IndexError):
         return None
-    return aspect, (m[0] + m[2]) * dpi, (m[1] + m[3]) * dpi + label
+    return None
 
 
-def fit_rect(rect, fit) -> list:
+def image_aspect(film, mfac: float = 1.0):
+    """(width / height of the drawn image, horizontal and vertical margin in pixels at
+    1080p) for a field or frames source; None for a profile (no fixed aspect). mfac is the
+    margin factor of the theme (themes.margin_factor)."""
+    geo = image_geometry(film, mfac)
+    if geo is None:
+        return None
+    aspect, m, _ = geo
+    dpi = 100.0
+    return aspect, (m[0] + m[2]) * dpi, (m[1] + m[3]) * dpi + LABEL_IN * dpi
+
+
+def pixels_100(size) -> tuple:
+    """(width, height) of the figure in pixels at 100 dpi: (1920, 1080) for a 16:9 film of any
+    size."""
+    w, h = size
+    short = 100 * FIG_SHORT_IN                  # 1080
+    return (w * short / h, short) if w >= h else (short, h * short / w)
+
+
+def fit_rect(rect, fit, size=(1920, 1080)) -> list:
     """rect shrunk to the image's aspect (with its margins) and centred in the old rect."""
     if fit is None:
         return rect
     aspect, mx, my = fit
     x, y, w, h = rect
-    wp, hp = w * 1920, h * 1080
+    full_w, full_h = pixels_100(size)
+    wp, hp = w * full_w, h * full_h
     img_w, img_h = wp - mx, hp - my
     if img_w <= 0 or img_h <= 0:
         return rect
     if img_w / img_h > aspect:                    # too wide: narrow the rect
-        nw = (img_h * aspect + mx) / 1920
+        nw = (img_h * aspect + mx) / full_w
         return [round(x + (w - nw) / 2, 4), y, round(nw, 4), h]
-    nh = (img_w / aspect + my) / 1080             # too tall: lower the rect
+    nh = (img_w / aspect + my) / full_h             # too tall: lower the rect
     return [x, round(y + (h - nh) / 2, 4), w, round(nh, 4)]
 
 
-def fit_layout(fits: list, n_curve: int, top=0.085, bottom=0.92, gap=0.012) -> list:
+def fit_layout(fits: list, n_curve: int, top=WIDE_TOP, bottom=WIDE_BOTTOM, gap=0.012, size=(1920, 1080)) -> list:
     """Rects for the image panels (fits: image_aspect per source, None for a profile),
     then n_curve curve panels.
 
@@ -1400,7 +1482,8 @@ def fit_layout(fits: list, n_curve: int, top=0.085, bottom=0.92, gap=0.012) -> l
     height = bottom - top
     if all(f is None for f in fits):
         return grid(len(fits), n_curve, top, bottom, gap)
-    widths = [None if f is None else (f[0] * (height * 1080 - f[2]) + f[1]) / 1920 for f in fits]
+    full_w, full_h = pixels_100(size)
+    widths = [None if f is None else (f[0] * (height * full_h - f[2]) + f[1]) / full_w for f in fits]
     n_flex = n_curve + sum(1 for w in widths if w is None)
     fixed = sum(w for w in widths if w is not None)
     rest = (right - left) - fixed - gap * (len(fits) + n_curve - 1)
@@ -1414,7 +1497,169 @@ def fit_layout(fits: list, n_curve: int, top=0.085, bottom=0.92, gap=0.012) -> l
             x += w + gap
         return rects
     rects = grid(len(fits), n_curve, top, bottom, gap)
-    return [fit_rect(r, f) for r, f in zip(rects, fits)] + rects[len(fits):]
+    return [fit_rect(r, f, size) for r, f in zip(rects, fits)] + rects[len(fits):]
+
+
+STACK_SIDE = 0.01             # left and right edge of a stacked layout, as a fraction of the width
+STACK_GAP_IN = 0.13           # gap between two panels of a stacked layout (inches)
+CBAR_BELOW_IN = 1.05          # room a colour bar below the image takes (film.py FieldPanel)
+CBAR_BELOW_RIGHT_IN = 0.3
+TOO_MANY_PANELS = "too many panels for this size; use portrait, wide or fewer sources"
+
+
+class StackItem:
+    """One panel of stack_layout: an image (fit = image_geometry, `band` = height of the label
+    band above it) or a flexible panel (curve, profile, text; fit None)."""
+
+    def __init__(self, geometry=None, band: float = LABEL_IN, image: bool = False):
+        self.image = image
+        self.band = band
+        if image:
+            self.aspect, self.margins, self.cbar = geometry or (1.0, FRAMES_MARGINS, False)
+
+    def height_for(self, cw: float, ch: float) -> tuple:
+        """(height of the drawn image, colour bar below?) in a cell of cw x ch inches. The same
+        decision as FieldPanel makes: the bar goes below when that gives an image 5 % larger."""
+        left, bottom, right, top = self.margins
+        side = max(min((cw - left - right) / self.aspect, ch - bottom - top - self.band), 0.0)
+        if self.cbar:
+            below = max(min((cw - left - CBAR_BELOW_RIGHT_IN) / self.aspect,
+                            ch - bottom - CBAR_BELOW_IN - top - self.band), 0.0)
+            if below > 1.05 * side:
+                return below, True
+        return side, False
+
+    def natural_height(self, cw: float) -> float:
+        """The cell height at which a cell of width cw holds the largest image its width allows."""
+        left, bottom, right, top = self.margins
+        h = (cw - left - right) / self.aspect + bottom + top + self.band
+        if self.cbar:
+            h = max(h, (cw - left - CBAR_BELOW_RIGHT_IN) / self.aspect + bottom + CBAR_BELOW_IN + top + self.band)
+        return max(h, 0.5)
+
+    def fitted(self, cw: float, ch: float) -> tuple:
+        """(width, height) of the cell that holds just the drawn image, its margins and label band."""
+        left, bottom, right, top = self.margins
+        h, below = self.height_for(cw, ch)
+        if below:
+            return h * self.aspect + left + CBAR_BELOW_RIGHT_IN, h + bottom + CBAR_BELOW_IN + top + self.band
+        return h * self.aspect + left + right, h + bottom + top + self.band
+
+    def size_in(self, cw: float, ch: float) -> float:
+        """Size of the drawn image in inches (the side of the square of equal area)."""
+        return self.height_for(cw, ch)[0] * math.sqrt(self.aspect)
+
+
+def _stack_rows(n: int, cols: int) -> list:
+    """How many panels each row holds: `cols` per row, the last row the rest."""
+    return [min(cols, n - i) for i in range(0, n, cols)]
+
+
+def stack_layout(size, items: list, mfac: float = 1.0) -> list:
+    """Rects [x, y, w, h] (fractions, origin top left) for a stacked (square or portrait) film,
+    one per item, in the order of `items` (a list of StackItem).
+
+    The images are at the top in the order of the list, the other panels below. Images and the
+    others take one or two columns each; the arrangement whose smallest image is largest wins, on
+    a tie the one with the larger panels below, then the one with fewer columns. A curve panel is
+    at least MIN_STACK_CURVE_IN high. Raises BoardError when an image would be smaller than
+    MIN_STACK_IMAGE_IN."""
+    if not items:
+        return []
+    _, fw, fh = fig_geometry(size)
+    x0, usable, gap = STACK_SIDE * fw, (1 - 2 * STACK_SIDE) * fw, STACK_GAP_IN
+    top_in, bottom_in = HEADER_IN * mfac, BOTTOM_IN * mfac
+    avail = fh - top_in - bottom_in
+    imgs = [i for i, it in enumerate(items) if it.image]
+    flex = [i for i, it in enumerate(items) if not it.image]
+    best = None
+    for c_img in ((1, 2) if len(imgs) > 1 else (1,)):
+        for c_rest in ((1, 2) if len(flex) > 1 else (1,)):
+            plan = _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap)
+            if plan is None:
+                continue
+            if best is None or _stack_better(plan, c_img + c_rest, *best):
+                best = (plan, c_img + c_rest)
+    if best is None or (imgs and best[0]["small"] < MIN_STACK_IMAGE_IN):
+        raise BoardError(TOO_MANY_PANELS)
+    rects = [None] * len(items)
+    for index, (cx, cy, cw, ch) in best[0]["cells"].items():
+        rects[index] = [round((x0 + cx) / fw, 4), round((top_in + cy) / fh, 4),
+                        round(cw / fw, 4), round(ch / fh, 4)]
+    return rects
+
+
+def _stack_better(plan, cols, other, other_cols) -> bool:
+    """Is `plan` better than `other`: the larger smallest image (to 0.01 in), then the larger area
+    of the panels below (a difference under 5 % counts as equal), then fewer columns."""
+    a, b = round(plan["small"], 2), round(other["small"], 2)
+    if a != b:
+        return a > b
+    if plan["rest_area"] > other["rest_area"] * 1.05:
+        return True
+    if plan["rest_area"] * 1.05 < other["rest_area"]:
+        return False
+    return cols < other_cols
+
+
+def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
+    """Cells {index: (x, y, w, h)} in inches (from the top left of the panel area) for one
+    arrangement, the size of its smallest image and the area of its panels below; None when the
+    panels below do not fit."""
+    img_rows = _stack_rows(len(imgs), c_img)
+    flex_rows = _stack_rows(len(flex), c_rest)
+
+    def widths(row_n, cols):                       # a row with fewer panels uses the whole width
+        return [(usable - gap * (row_n - 1)) / row_n] * row_n
+    # natural height of each image row, from the widest image the row's cells allow
+    nat, k = [], 0
+    for n in img_rows:
+        ws = widths(n, c_img)
+        nat.append(max(items[imgs[k + j]].natural_height(ws[j]) for j in range(n)))
+        k += n
+    img_gaps = gap * (len(img_rows) - 1)
+    block_gap = gap if imgs and flex else 0.0
+    rest_min = (len(flex_rows) * MIN_STACK_CURVE_IN + gap * (len(flex_rows) - 1)) if flex else 0.0
+    need = sum(nat) + img_gaps + block_gap + rest_min
+    if need <= avail:                              # every image at the size its width allows
+        img_h = list(nat)
+    else:
+        room = avail - rest_min - block_gap - img_gaps
+        if room <= 0:
+            return None
+        img_h = [h * room / sum(nat) for h in nat]
+    cells, y, small, k = {}, 0.0, 1e9, 0
+    if not flex:                                   # only images: centre them in the free height
+        y = max(avail - sum(img_h) - img_gaps, 0.0) / 2
+    for n, h in zip(img_rows, img_h):
+        ws = widths(n, c_img)
+        x = 0.0
+        for j in range(n):
+            idx = imgs[k + j]
+            small = min(small, items[idx].size_in(ws[j], h))
+            fw_, fh_ = items[idx].fitted(ws[j], h)           # the cell shrinks to the image, centred
+            fw_, fh_ = min(fw_, ws[j]), min(fh_, h)
+            cells[idx] = (x + (ws[j] - fw_) / 2, y + (h - fh_) / 2, fw_, fh_)
+            x += ws[j] + gap
+        k += n
+        y += h + gap
+    area = 0.0
+    if flex:
+        y = (y - gap) + block_gap if imgs else 0.0
+        rest_h = (avail - y - gap * (len(flex_rows) - 1)) / len(flex_rows)
+        if rest_h < MIN_STACK_CURVE_IN - 1e-9:
+            return None
+        k = 0
+        for n in flex_rows:
+            ws = widths(n, c_rest)
+            x = 0.0
+            for j in range(n):
+                cells[flex[k + j]] = (x, y, ws[j], rest_h)
+                area += ws[j] * rest_h
+                x += ws[j] + gap
+            k += n
+            y += rest_h + gap
+    return {"cells": cells, "small": small if imgs else 1e9, "rest_area": area}
 
 
 def grid(n_img: int, n_curve: int = 0, top=0.085, bottom=0.92, gap=0.012) -> list:
@@ -1451,14 +1696,29 @@ def _row(k: int, left, right, y, h, gap, cols=None) -> list:
     return [[round(left + i * (w + gap), 4), round(y, 4), round(w, 4), round(h, 4)] for i in range(k)]
 
 
+def panel_rects(size, entries: list, n_curve: int, mfac: float = 1.0) -> list:
+    """Rects for the panels of a storyboard on `size`: one per entry of `entries` ((kind,
+    has_label, Film or None) of each panel that is not a curve, in order), then n_curve curve
+    panels. A wide film uses fit_layout, a square or portrait one stack_layout (which raises
+    BoardError when the panels do not fit)."""
+    image = [kind in ("field", "frames") and film is not None for kind, _, film in entries]
+    if not is_stacked(size):
+        return fit_layout([image_aspect(film, mfac) if img else None
+                           for img, (_, _, film) in zip(image, entries)], n_curve, size=size)
+    items = [StackItem(image_geometry(film, mfac) if img else None, LABEL_IN if label else 0.0, img)
+             for img, (_, label, film) in zip(image, entries)]
+    return stack_layout(size, items + [StackItem() for _ in range(n_curve)], mfac)
+
+
 def new_board(sources: list, sync: str | None = None, title: str | None = None,
               mixed_units: bool = False, language: str = "de", theme=None,
-              mfac: float = 1.0) -> dict:
+              mfac: float = 1.0, size=(1920, 1080)) -> dict:
     """A storyboard for [(spec, Film)]: one panel per source, one curve panel per y
     column of the sources with a curves.csv (pick_y; sources with the same y share it).
 
     theme is written as the storyboard's `theme` when given. mfac is the margin factor of
-    that theme for the layout. When two or more sources have a profile or curve panel, each
+    that theme for the layout. size is the film size in pixels; a square or portrait size gets
+    the stacked layout (stack_layout), a wide one the layout of fit_layout. When two or more sources have a profile or curve panel, each
     gets `color` 1, 2, 3, ... in command-line order, the same number in all its panels."""
     if not sources:
         raise BoardError("new: needs at least one source")
@@ -1480,7 +1740,7 @@ def new_board(sources: list, sync: str | None = None, title: str | None = None,
     in_curve = {s["source"] for g in groups.values() for s in g}
     drawn = [spec for spec, film in sources if film.kind == "profile" or spec in in_curve]
     numbers = {spec: n for n, spec in enumerate(dict.fromkeys(drawn), 1)} if len(set(drawn)) > 1 else {}
-    rects = fit_layout([image_aspect(f, mfac) for _, f in sources], len(groups))
+    rects = panel_rects(size, [(f.kind, True, f) for _, f in sources], len(groups), mfac)
     panels = []
     for i, (spec, film) in enumerate(sources):
         panel = {"id": chr(ord("a") + i) if i < 26 else f"p{i}", "kind": film.kind, "source": spec,
@@ -1530,7 +1790,7 @@ def new_board(sources: list, sync: str | None = None, title: str | None = None,
         "version": STORYBOARD_VERSION,
         "lang": language,
         **({"theme": theme} if theme is not None else {}),
-        "size": [1920, 1080], "fps": 30, "duration_s": 20,
+        "size": [int(size[0]), int(size[1])], "fps": 30, "duration_s": 20,
         "title": title or " / ".join(f.meta.get("title") or f.name for _, f in sources),
         "sync": {"quantity": q, "from": None, "to": None, "segments": [],
                  **({"mixed_units": True} if mixed_units else {})},
