@@ -18,9 +18,13 @@ This list covers the whole kit, not only the themes.
 - `new --size` and `size` in the storyboard take `wide`, `square`, `4:5`, `portrait` or
   `WIDTHxHEIGHT`. `new` arranges the panels for the shape.
 - `new board.json --size portrait -o board-portrait.json` copies a storyboard onto another size.
-  In a square, 4:5 or portrait film a text panel gets a row of its own over the full width and a
-  height from its lines, not the room of a curve. It sits above the images when the copied board
-  had it above all of them, else under everything.
+  In a square, 4:5 or portrait film a text panel (note) first gets a row of its own over the full
+  width, as high as its lines, above the other panels when the copied board had it above the
+  highest panel that is not a text panel, else under them. When that leaves an image under 2 in
+  or a curve under 3.4 in, the note becomes a cell in the row of the curves and profiles, with a
+  row high enough for its lines at the width of the cell. When neither fits, `new` stops with
+  exit 2. A board without curves and profiles is centred as one block of the images and the
+  notes above and below them; a board with only notes starts at the top.
 - A film with a width below 1.25 times its height that an older version could already draw (`size` set
   by hand) looks different now. Text and lines are scaled from the short side, the readout sits
   below the title, and the bottom has more room. Its panels keep their places, and the warning

@@ -603,13 +603,16 @@ def test_the_note_is_drawn_inside_its_panel_and_clear_of_the_others(tmp_path, sh
         comp.close()
 
 
-def test_a_short_note_takes_less_than_a_long_one_and_at_most_what_a_curve_gets():
+def test_a_note_is_as_high_as_its_lines_with_no_cap():
     short = board.text_height("One line.", False, 19, 10.58)
     long_ = board.text_height("\n".join(["A long paragraph that wraps over several lines " * 6] * 3), True, 19, 10.58)
-    assert short < long_ <= board.MIN_STACK_CURVE_IN
+    assert short < long_ and long_ > board.MIN_STACK_CURVE_IN
     assert short == pytest.approx(board.TEXT_TOP_IN + 19 * board.TEXT_LINE_EM / 72 + board.TEXT_PAD_IN)
     assert board.text_height("", False, 19, 10.58) == pytest.approx(short)               # at least one line
     assert board.text_height("One line.", False, 22, 10.58) > short                      # larger text, larger panel
+    ten = board.text_height("\n".join(f"Line {i}" for i in range(10)), True, 19, 10.58)
+    assert ten == pytest.approx(board.TEXT_TOP_LABEL_IN + 10 * 19 * board.TEXT_LINE_EM / 72 + board.TEXT_PAD_IN)
+    assert ten > board.MIN_STACK_CURVE_IN
 
 
 def test_the_copy_sizes_the_note_by_the_text_scale_of_the_theme(tmp_path):
@@ -634,3 +637,228 @@ def test_a_square_board_with_a_field_a_profile_a_curve_and_a_note_is_not_refused
                ("text", True, None, {"body": _example_note()["text"]["body"], "above": False})]
     rects = board.panel_rects(SHAPES["square"], entries, 1)
     assert len(rects) == 4 and all(r is not None for r in rects)
+
+
+# ── text panels in stacked films: the rows, the second layout, the free height ──
+
+def _lines(n, tag="NOTE"):
+    """A note of n short lines; the first starts with `tag`, so the drawn text can be found."""
+    return "\n".join([f"{tag} line 1"] + [f"Line {i} of the note" for i in range(2, n + 1)])
+
+
+def _write(tmp_path, panels, name="b.json", **top):
+    raw = {"version": 1, "size": [1920, 1080], "fps": 30, "duration_s": 20, "title": "A title of some length",
+           "footer": "Footer text", "captions": [{"from": 0, "to": 1000, "text": "A short caption"}],
+           "sync": {"quantity": "t", "from": None, "to": None, "segments": [], "mixed_units": True},
+           "panels": panels}
+    raw.update(top)
+    path = tmp_path / name
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return path
+
+
+def _field(d, rect=(0.01, 0.2, 0.4, 0.7), pid="a"):
+    return {"id": pid, "kind": "field", "source": str(d), "rect": list(rect), "label": "Field",
+            "field": {"cmap": "viridis"}}
+
+
+def _curve(d, rect=(0.45, 0.2, 0.54, 0.7), pid="c"):
+    return {"id": pid, "kind": "curve", "source": str(d), "rect": list(rect), "label": "Curve", "curve": {"y": "L"}}
+
+
+def _note(body, rect, pid="t", label="Note"):
+    p = {"id": pid, "kind": "text", "rect": list(rect), "text": {"body": body}}
+    if label:
+        p["label"] = label
+    return p
+
+
+def _copy_to(tmp_path, path, shape, name="copy.json"):
+    out = tmp_path / name
+    code = main.main(["new", str(path), "--size", shape, "-o", str(out)])
+    return code, ({p["id"]: p["rect"] for p in json.loads(out.read_text(encoding="utf-8"))["panels"]}
+                  if code == 0 else None)
+
+
+def _assert_a_sound_layout(shape, got):
+    """Inside the frame (header above, room for caption and footer below) and no two panels overlap."""
+    _, _, fig_h = board.fig_geometry(SHAPES[shape])
+    for x, y, w, h in got.values():
+        assert x >= 0 and x + w <= 1 + 1e-9 and y >= board.HEADER_IN / fig_h - 0.002
+        assert y + h <= 1 - board.BOTTOM_IN / fig_h + 0.002
+    rects = list(got.values())
+    for i, r in enumerate(rects):
+        for s in rects[i + 1:]:
+            assert board.overlap(r, s) == 0
+
+
+def _assert_drawn_clear(path, shape, tags):
+    """Draws the board at a third of its size: each note body (the text that starts with its tag) lies
+    inside its panel, and it overlaps no other panel, title, readout, label, caption, footer or note."""
+    film = _film_module()
+    b = board.validate(json.loads(path.read_text(encoding="utf-8")))
+    size = tuple(v // 3 for v in SHAPES[shape])
+    comp = film.Composer(b, size, film.load_sources({p["source"]: p["source"] for p in b["panels"]
+                                                     if p["kind"] != "text"}), (0.0, 30.0))
+    try:
+        comp.draw(12.0)
+        w_px, h_px = size
+        bodies = {}
+        for pid, tag in tags.items():
+            spec = next(p for p in b["panels"] if p["id"] == pid)
+            x0, y0, w, h = spec["rect"]
+            box = (x0 * w_px, (1 - y0 - h) * h_px, (x0 + w) * w_px, (1 - y0) * h_px)         # pixels, y up
+            body = next(t for t in comp.fig.texts if t.get_text().startswith(tag))
+            bb = body.get_window_extent(comp.renderer)
+            assert bb.x0 >= box[0] and bb.x1 <= box[2] and bb.y0 >= box[1] and bb.y1 <= box[3], pid
+            bodies[pid] = (body, bb)
+        for pid, (body, bb) in bodies.items():
+            for other in comp.panels:
+                if other.spec["kind"] != "text":
+                    ob = other.drawing_bbox()
+                    assert ob is None or ob.x1 <= bb.x0 or ob.x0 >= bb.x1 or ob.y1 <= bb.y0 or ob.y0 >= bb.y1, \
+                        (pid, other.spec["id"])
+            for t in comp.fig.texts:
+                if t is body or not t.get_text().strip() or not t.get_visible():
+                    continue
+                tb = t.get_window_extent(comp.renderer)
+                assert tb.x1 <= bb.x0 or tb.x0 >= bb.x1 or tb.y1 <= bb.y0 or tb.y0 >= bb.y1, (pid, t.get_text()[:20])
+    finally:
+        comp.close()
+
+
+def _fig_h(shape):
+    return board.fig_geometry(SHAPES[shape])[2]
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_the_example_storyboard_copies_to_every_stacked_size(tmp_path, shape):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=True)         # as wide as high
+    raw = json.loads((src.KIT_DIR / "data" / "demo-storyboard.json").read_text(encoding="utf-8"))
+    raw["footer"] = "Footer text"
+    for p in raw["panels"]:
+        if "source" in p:
+            p["source"] = str(d)
+        if p["kind"] == "curve":
+            p["curve"].update(logx=False, logy=False, ghost=False, guides=[])
+    path = tmp_path / "example.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    code, got = _copy_to(tmp_path, path, shape)
+    assert code == 0
+    _assert_a_sound_layout(shape, got)
+    _assert_drawn_clear(tmp_path / "copy.json", shape, {"t": "Allen-Cahn: nicht"})
+
+
+@pytest.mark.parametrize("shape", ["4:5", "portrait"])
+@pytest.mark.parametrize("above", [False, True])
+def test_a_ten_line_note_with_one_field_gets_all_its_lines_and_the_block_is_centred(tmp_path, shape, above):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=False)
+    note_rect = (0.01, 0.085, 0.98, 0.1) if above else (0.01, 0.8, 0.98, 0.1)
+    path = _write(tmp_path, [_field(d, (0.01, 0.2 if above else 0.085, 0.98, 0.5)), _note(_lines(10), note_rect)])
+    code, got = _copy_to(tmp_path, path, shape)
+    assert code == 0
+    _assert_a_sound_layout(shape, got)
+    img, note = got["a"], got["t"]
+    fig_h = _fig_h(shape)
+    assert note[3] * fig_h >= board.text_height(_lines(10), True, 19, 10.58) - 0.01      # no cap
+    first, last = (note, img) if above else (img, note)
+    assert last[1] - (first[1] + first[3]) == pytest.approx(board.STACK_GAP_IN / fig_h, abs=2e-4)
+    top_free = first[1] - board.HEADER_IN / fig_h
+    bottom_free = (1 - board.BOTTOM_IN / fig_h) - (last[1] + last[3])
+    assert top_free == pytest.approx(bottom_free, abs=2e-4)
+    assert (note[1] + note[3] <= img[1]) if above else (note[1] >= img[1] + img[3])
+    _assert_drawn_clear(tmp_path / "copy.json", shape, {"t": "NOTE line 1"})
+
+
+@pytest.mark.parametrize("lines", [6, 10])
+def test_a_field_a_curve_and_a_note_of_several_lines_work_in_square(tmp_path, lines):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=True)
+    path = _write(tmp_path, [_field(d, (0.01, 0.085, 0.4, 0.55)),
+                             _note(_lines(lines), (0.42, 0.085, 0.57, 0.55)), _curve(d, (0.01, 0.65, 0.98, 0.27))])
+    code, got = _copy_to(tmp_path, path, "square")
+    assert code == 0
+    _assert_a_sound_layout("square", got)
+    fig_h = _fig_h("square")
+    note, curve = got["t"], got["c"]
+    assert curve[3] * fig_h >= board.MIN_STACK_CURVE_IN - 0.01
+    need = board.text_height(_lines(lines), True, 19, note[2] * 10.8)       # the lines at the width of the cell
+    assert note[3] * fig_h >= need - 0.01
+    assert got["a"][3] * fig_h >= board.MIN_STACK_IMAGE_IN
+    _assert_drawn_clear(tmp_path / "copy.json", "square", {"t": "NOTE line 1"})
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("above", [False, True])
+def test_without_an_image_a_note_keeps_its_side_of_the_curve(tmp_path, shape, above):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "f", curves=True)
+    rect = (0.01, 0.085, 0.98, 0.1) if above else (0.01, 0.85, 0.98, 0.1)
+    path = _write(tmp_path, [_note(_lines(3), rect), _curve(d, (0.01, 0.2 if above else 0.085, 0.98, 0.64))])
+    code, got = _copy_to(tmp_path, path, shape)
+    assert code == 0
+    _assert_a_sound_layout(shape, got)
+    note, curve = got["t"], got["c"]
+    assert (note[1] + note[3] <= curve[1]) if above else (note[1] >= curve[1] + curve[3])
+    fig_h = _fig_h(shape)
+    assert curve[3] * fig_h >= board.MIN_STACK_CURVE_IN
+    _assert_drawn_clear(tmp_path / "copy.json", shape, {"t": "NOTE line 1"})
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_board_with_only_notes_starts_at_the_top(tmp_path, shape):
+    path = _write(tmp_path, [_note(_lines(4, "FIRST"), (0.01, 0.4, 0.98, 0.2), "t1"),
+                             _note(_lines(2, "SECOND"), (0.01, 0.7, 0.98, 0.2), "t2", label=None)])
+    code, got = _copy_to(tmp_path, path, shape)
+    assert code == 0
+    _assert_a_sound_layout(shape, got)
+    fig_h = _fig_h(shape)
+    assert got["t1"][1] * fig_h == pytest.approx(board.HEADER_IN, abs=1e-3)
+    assert got["t2"][1] * fig_h == pytest.approx(board.HEADER_IN + got["t1"][3] * fig_h + board.STACK_GAP_IN, abs=2e-3)
+    _assert_drawn_clear(tmp_path / "copy.json", shape, {"t1": "FIRST", "t2": "SECOND"})
+
+
+def test_one_image_and_a_one_line_note_in_portrait_form_a_block_without_a_wide_band_between(tmp_path):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=False)
+    path = _write(tmp_path, [_field(d, (0.01, 0.085, 0.98, 0.7)), _note("NOTE one line.", (0.01, 0.8, 0.98, 0.1))])
+    code, got = _copy_to(tmp_path, path, "portrait")
+    assert code == 0
+    fig_h = _fig_h("portrait")
+    img, note = got["a"], got["t"]
+    assert note[1] - (img[1] + img[3]) == pytest.approx(board.STACK_GAP_IN / fig_h, abs=2e-4)
+    top_free = img[1] - board.HEADER_IN / fig_h
+    bottom_free = (1 - board.BOTTOM_IN / fig_h) - (note[1] + note[3])
+    assert top_free == pytest.approx(bottom_free, abs=2e-4)
+    _assert_drawn_clear(tmp_path / "copy.json", "portrait", {"t": "NOTE one"})
+
+
+def test_two_notes_around_the_panels_each_get_a_full_width_row(tmp_path):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=True)
+    path = _write(tmp_path, [_note(_lines(2, "TOP"), (0.01, 0.085, 0.98, 0.08), "t1"), _field(d, (0.01, 0.2, 0.5, 0.5)),
+                             _note(_lines(3, "BOTTOM"), (0.52, 0.2, 0.47, 0.5), "t2"), _curve(d, (0.01, 0.75, 0.98, 0.2))])
+    code, got = _copy_to(tmp_path, path, "portrait")
+    assert code == 0
+    _assert_a_sound_layout("portrait", got)
+    assert got["t1"][1] + got["t1"][3] <= got["a"][1] and got["t2"][1] >= got["c"][1] + got["c"][3]
+    assert got["t1"][2] == pytest.approx(0.98, abs=1e-3) and got["t2"][2] == pytest.approx(0.98, abs=1e-3)
+    _assert_drawn_clear(tmp_path / "copy.json", "portrait", {"t1": "TOP", "t2": "BOTTOM"})
+
+
+def test_a_note_in_the_second_layout_counts_only_when_its_lines_fit_its_cell(tmp_path, capsys):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=True)
+    long_body = "\n".join(["A paragraph of the note that is long enough to wrap over several lines in a cell " * 3] * 4)
+    path = _write(tmp_path, [_field(d, (0.01, 0.085, 0.4, 0.55)), _note(long_body, (0.42, 0.085, 0.57, 0.55)),
+                             _curve(d, (0.01, 0.65, 0.98, 0.27))])
+    out = tmp_path / "x.json"
+    assert main.main(["new", str(path), "--size", "square", "-o", str(out)]) == 2
+    assert "too many panels for this size" in capsys.readouterr().err and not out.exists()
+    code, got = _copy_to(tmp_path, path, "portrait")                 # the first layout fits there
+    assert code == 0
+    _assert_a_sound_layout("portrait", got)
+    _assert_drawn_clear(tmp_path / "copy.json", "portrait", {"t": "A paragraph"})
+

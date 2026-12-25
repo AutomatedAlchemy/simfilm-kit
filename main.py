@@ -1174,13 +1174,14 @@ def copy_storyboard(args, path: Path, out: Path) -> int:
 
 
 def _text_places(panels: list, order: list, entries: list) -> None:
-    """Gives each "text" entry of the copy its body and whether the panel stood above all images
-    of the storyboard (its bottom edge is not below the top edge of the highest image). Such a note
-    stays above the images in a stacked film, any other goes below the curves."""
+    """Gives each "text" entry of the copy its body and whether the panel stood above all other
+    panels of the storyboard (its bottom edge is not below the top edge of the highest panel that
+    is not a text panel). Such a note stays above the others in a stacked film, any other goes
+    below them."""
     def rect_of(p):
         r = p.get("rect")
         return r if isinstance(r, list) and len(r) == 4 and all(board._is_num(v) for v in r) else None
-    tops = [rect_of(p)[1] for p in panels if p.get("kind") in ("field", "frames") and rect_of(p)]
+    tops = [rect_of(p)[1] for p in panels if p.get("kind") != "text" and rect_of(p)]
     for k, entry in enumerate(entries):
         if entry[0] != "text":
             continue

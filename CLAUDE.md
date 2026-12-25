@@ -108,11 +108,16 @@ needs room, and no phrase is cut without asking.
   of room at the bottom (`BOTTOM_IN`, times the theme's margin factor), logo height from the short
   side. `board.stack_layout` places the panels: images on top in source order, curves and profiles
   below; 1 or 2 columns for each group; the arrangement with the largest smallest image wins,
-  then the larger curves, then fewer columns. A text panel is no part of that: it gets a row of its
-  own over the full width, above the images when the copied board had it above all of them, else
-  under everything, and a height from its lines (`board.text_height`: the lines `TextPanel` breaks
-  the body into at the theme's text size, plus room above and below, at most 3.4 in). A curve is at
-  least 3.4 in high, an image at least 2 in, else `new` raises "too many panels for this size" (exit 2). An image cell shrinks to
+  then the larger curves, then fewer columns. A text panel (note) has two layouts. First, a row of
+  its own over the full width, above the others when the copied board had it above the highest
+  panel that is not a text panel, else under them, and as high as its lines (`board.text_height`:
+  the lines `TextPanel` breaks the body into at the theme's text size, plus room above and below,
+  no upper limit). Second, when that does not fit: a cell in the rows of the curves and profiles
+  (as before notes had rows), in a row high enough for the lines of its notes at the width of the
+  cell. A curve is at least 3.4 in high, an image at least 2 in, else `new` raises "too many
+  panels for this size" (exit 2). Free height (no curves or profiles): the images and the notes
+  directly above or below them are centred as one block; a board with only notes starts at the
+  top. An image cell shrinks to
   the drawn image (as `fit_rect` does for a wide film) and sits centred in its cell. The colour bar
   goes below a field when `image_geometry` gives an image 5 % larger (the rule of FieldPanel).
 - `new BOARD.json --size S -o OUT.json` (copy): reads the raw JSON, resolves the image sources only for

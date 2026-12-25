@@ -1516,17 +1516,21 @@ TOO_MANY_PANELS = "too many panels for this size; use portrait, wide or fewer so
 
 class StackItem:
     """One panel of stack_layout: an image (fit = image_geometry, `band` = height of the label
-    band above it), a text panel (`text_h`, see text_height) or a flexible panel (curve, profile;
-    fit None)."""
+    band above it), a text panel (`text` = (body, has_label, size_pt), see text_height) or a
+    flexible panel (curve, profile; fit None)."""
 
     def __init__(self, geometry=None, band: float = LABEL_IN, image: bool = False,
-                 text_h: float | None = None, above: bool = False):
+                 text: tuple | None = None, above: bool = False):
         self.image = image
         self.band = band
-        self.text_h = text_h          # a text panel: its height in inches, a row of its own
-        self.above = above            # a text panel: above the images (else below the others)
+        self.text = text              # a text panel: (body, has_label, size_pt)
+        self.above = above            # a text panel: above the other panels (else below them)
         if image:
             self.aspect, self.margins, self.cbar = geometry or (1.0, FRAMES_MARGINS, False)
+
+    def text_need(self, width_in: float) -> float:
+        """Height in inches that a text panel `width_in` wide needs for all its lines."""
+        return text_height(*self.text[:2], self.text[2], width_in)
 
     def height_for(self, cw: float, ch: float) -> tuple:
         """(height of the drawn image, colour bar below?) in a cell of cw x ch inches. The same
@@ -1569,11 +1573,15 @@ def _stack_rows(n: int, cols: int) -> list:
 def text_height(body: str, has_label: bool, size_pt: float, width_in: float) -> float:
     """Height in inches that a text panel of a stacked film needs for `body` at `size_pt` in a
     panel `width_in` wide: the lines film.py TextPanel breaks it into (at least one) plus the
-    room above and below them, but at most MIN_STACK_CURVE_IN, what a curve gets."""
+    room above and below them. There is no upper limit."""
     chars = max(int((width_in - TEXT_SIDE_IN) * 72 / (size_pt * TEXT_CHAR_EM)), 10)
     lines = sum(max(len(textwrap.wrap(p, chars)), 1) for p in (body or "").split("\n"))
     top = TEXT_TOP_LABEL_IN if has_label else TEXT_TOP_IN
-    return min(top + lines * size_pt * TEXT_LINE_EM / 72 + TEXT_PAD_IN, MIN_STACK_CURVE_IN)
+    return top + lines * size_pt * TEXT_LINE_EM / 72 + TEXT_PAD_IN
+
+
+def too_many_message(size, has_note: bool) -> str:
+    return TOO_MANY_PANELS
 
 
 def stack_layout(size, items: list, mfac: float = 1.0) -> list:
@@ -1583,56 +1591,92 @@ def stack_layout(size, items: list, mfac: float = 1.0) -> list:
     The images are at the top in the order of the list, the other panels below. Images and the
     others take one or two columns each; the arrangement whose smallest image is largest wins, on
     a tie the one with the larger panels below, then the one with fewer columns. A curve panel is
-    at least MIN_STACK_CURVE_IN high. A text panel (`text_h`) has a row of its own over the whole
-    width: above everything when its `above` is set, else under everything. It takes height but
-    no column. Raises BoardError when an image would be smaller than MIN_STACK_IMAGE_IN."""
+    at least MIN_STACK_CURVE_IN high.
+
+    A text panel has two layouts. First, a row of its own over the whole width and as high as its
+    lines need: above the others when its `above` is set, else under them. Second, when the first
+    does not fit: a cell like a curve's, in the rows of the curves and profiles, in a row high
+    enough for its lines at the width of the cell. Raises BoardError when neither layout keeps an
+    image at MIN_STACK_IMAGE_IN or more."""
     if not items:
         return []
     _, fw, fh = fig_geometry(size)
     x0, usable, gap = STACK_SIDE * fw, (1 - 2 * STACK_SIDE) * fw, STACK_GAP_IN
     top_in, bottom_in = HEADER_IN * mfac, BOTTOM_IN * mfac
     avail = fh - top_in - bottom_in
-    texts = [i for i, it in enumerate(items) if it.text_h is not None]
-    main = [i for i, it in enumerate(items) if it.text_h is None]
-    above = [i for i in texts if items[i].above]
-    below = [i for i in texts if not items[i].above]
-    blocks = len(texts) + (1 if main else 0)
-    sub_avail = avail - sum(items[i].text_h for i in texts) - gap * (blocks - 1)
-    cells = {}
-    if main:
-        if sub_avail <= 0:
-            raise BoardError(TOO_MANY_PANELS)
-        sub = [items[i] for i in main]
-        imgs = [i for i, it in enumerate(sub) if it.image]
-        flex = [i for i, it in enumerate(sub) if not it.image]
-        best = None
-        for c_img in ((1, 2) if len(imgs) > 1 else (1,)):
-            for c_rest in ((1, 2) if len(flex) > 1 else (1,)):
-                plan = _stack_plan(sub, imgs, flex, c_img, c_rest, usable, sub_avail, gap)
-                if plan is None:
-                    continue
-                if best is None or _stack_better(plan, c_img + c_rest, *best):
-                    best = (plan, c_img + c_rest)
-        if best is None or (imgs and best[0]["small"] < MIN_STACK_IMAGE_IN):
-            raise BoardError(TOO_MANY_PANELS)
-        shift = sum(items[i].text_h + gap for i in above)
-        for k, (cx, cy, cw, ch) in best[0]["cells"].items():
-            cells[main[k]] = (cx, cy + shift, cw, ch)
-    elif sub_avail < -1e-9:
-        raise BoardError(TOO_MANY_PANELS)
-    y = 0.0
-    for i in above:
-        cells[i] = (0.0, y, usable, items[i].text_h)
-        y += items[i].text_h + gap
-    y = avail - sum(items[i].text_h + gap for i in below) + gap
-    for i in below:
-        cells[i] = (0.0, y, usable, items[i].text_h)
-        y += items[i].text_h + gap
+    texts = [i for i, it in enumerate(items) if it.text is not None]
+    cells = _stack_rows_layout(items, texts, usable, avail, gap)
+    if cells is None and texts:
+        cells = _stack_cells_layout(items, usable, avail, gap)
+    if cells is None:
+        raise BoardError(too_many_message(size, bool(texts)))
     rects = [None] * len(items)
     for index, (cx, cy, cw, ch) in cells.items():
         rects[index] = [round((x0 + cx) / fw, 4), round((top_in + cy) / fh, 4),
                         round(cw / fw, 4), round(ch / fh, 4)]
     return rects
+
+
+def _stack_best(items: list, usable: float, avail: float, gap: float):
+    """The best arrangement of the images and flexible panels of `items` in `avail` inches of
+    height, or None when there is none or its smallest image is under MIN_STACK_IMAGE_IN."""
+    if avail <= 0:
+        return None
+    imgs = [i for i, it in enumerate(items) if it.image]
+    flex = [i for i, it in enumerate(items) if not it.image]
+    best = None
+    for c_img in ((1, 2) if len(imgs) > 1 else (1,)):
+        for c_rest in ((1, 2) if len(flex) > 1 else (1,)):
+            plan = _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap)
+            if plan is None:
+                continue
+            if best is None or _stack_better(plan, c_img + c_rest, *best):
+                best = (plan, c_img + c_rest)
+    if best is None or (imgs and best[0]["small"] < MIN_STACK_IMAGE_IN):
+        return None
+    return best[0]
+
+
+def _stack_rows_layout(items: list, texts: list, usable: float, avail: float, gap: float):
+    """First layout: each text panel has a full-width row, the others are arranged between the
+    rows above and below. Cells {index: (x, y, w, h)} in inches, or None when it does not fit.
+    Without curves and profiles the block (notes above, images, notes below) is centred in the
+    free height; a board with only notes starts at the top."""
+    main = [i for i in range(len(items)) if i not in texts]
+    high = {i: items[i].text_need(usable) for i in texts}
+    above = [i for i in texts if items[i].above]
+    below = [i for i in texts if not items[i].above]
+    blocks = len(texts) + (1 if main else 0)
+    notes_h = sum(high.values()) + gap * (blocks - 1)
+    plan, used = None, 0.0
+    if main:
+        plan = _stack_best([items[i] for i in main], usable, avail - notes_h, gap)
+        if plan is None:
+            return None
+        used = plan["used"]
+    elif notes_h > avail + 1e-9:
+        return None
+    y = max(avail - notes_h - used, 0.0) / 2 if main and not plan["has_flex"] else 0.0
+    cells = {}
+    for i in above:
+        cells[i] = (0.0, y, usable, high[i])
+        y += high[i] + gap
+    if main:
+        for k, (cx, cy, cw, ch) in plan["cells"].items():
+            cells[main[k]] = (cx, cy + y, cw, ch)
+        y += used + gap
+    for i in below:
+        cells[i] = (0.0, y, usable, high[i])
+        y += high[i] + gap
+    return cells
+
+
+def _stack_cells_layout(items: list, usable: float, avail: float, gap: float):
+    """Second layout: the text panels are cells in the rows of the curves and profiles, in the
+    order of `items`. Their row is as high as the lines of its notes need at the width of their
+    cells. Cells in inches, or None when it does not fit."""
+    plan = _stack_best(items, usable, avail, gap)
+    return None if plan is None else plan["cells"]
 
 
 def _stack_better(plan, cols, other, other_cols) -> bool:
@@ -1650,8 +1694,10 @@ def _stack_better(plan, cols, other, other_cols) -> bool:
 
 def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
     """Cells {index: (x, y, w, h)} in inches (from the top left of the panel area) for one
-    arrangement, the size of its smallest image and the area of its panels below; None when the
-    panels below do not fit."""
+    arrangement, the size of its smallest image, the area of its panels below and the height it
+    uses (`avail` when there are panels below); None when the panels below do not fit. A row of
+    the panels below is at least MIN_STACK_CURVE_IN high, and as high as the lines of its text
+    panels need at their cell width."""
     img_rows = _stack_rows(len(imgs), c_img)
     flex_rows = _stack_rows(len(flex), c_rest)
 
@@ -1663,9 +1709,15 @@ def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
         ws = widths(n, c_img)
         nat.append(max(items[imgs[k + j]].natural_height(ws[j]) for j in range(n)))
         k += n
+    row_min, k = [], 0
+    for n in flex_rows:                            # the least height of each row below
+        ws = widths(n, c_rest)
+        row_min.append(max([MIN_STACK_CURVE_IN] + [items[flex[k + j]].text_need(ws[j])
+                                                   for j in range(n) if items[flex[k + j]].text is not None]))
+        k += n
     img_gaps = gap * (len(img_rows) - 1)
     block_gap = gap if imgs and flex else 0.0
-    rest_min = (len(flex_rows) * MIN_STACK_CURVE_IN + gap * (len(flex_rows) - 1)) if flex else 0.0
+    rest_min = (sum(row_min) + gap * (len(flex_rows) - 1)) if flex else 0.0
     need = sum(nat) + img_gaps + block_gap + rest_min
     if need <= avail:                              # every image at the size its width allows
         img_h = list(nat)
@@ -1675,8 +1727,6 @@ def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
             return None
         img_h = [h * room / sum(nat) for h in nat]
     cells, y, small, k = {}, 0.0, 1e9, 0
-    if not flex:                                   # only images: centre them in the free height
-        y = max(avail - sum(img_h) - img_gaps, 0.0) / 2
     for n, h in zip(img_rows, img_h):
         ws = widths(n, c_img)
         x = 0.0
@@ -1689,23 +1739,25 @@ def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
             x += ws[j] + gap
         k += n
         y += h + gap
-    area = 0.0
+    area, used = 0.0, y - gap if imgs else 0.0
     if flex:
         y = (y - gap) + block_gap if imgs else 0.0
-        rest_h = (avail - y - gap * (len(flex_rows) - 1)) / len(flex_rows)
-        if rest_h < MIN_STACK_CURVE_IN - 1e-9:
+        extra = (avail - y - gap * (len(flex_rows) - 1) - sum(row_min)) / len(flex_rows)
+        if extra < -1e-9:
             return None
         k = 0
-        for n in flex_rows:
+        for n, low in zip(flex_rows, row_min):
             ws = widths(n, c_rest)
-            x = 0.0
+            x, rest_h = 0.0, low + max(extra, 0.0)
             for j in range(n):
                 cells[flex[k + j]] = (x, y, ws[j], rest_h)
                 area += ws[j] * rest_h
                 x += ws[j] + gap
             k += n
             y += rest_h + gap
-    return {"cells": cells, "small": small if imgs else 1e9, "rest_area": area}
+        used = avail
+    return {"cells": cells, "small": small if imgs else 1e9, "rest_area": area, "used": used,
+            "has_flex": bool(flex)}
 
 
 def grid(n_img: int, n_curve: int = 0, top=0.085, bottom=0.92, gap=0.012) -> list:
@@ -1755,15 +1807,12 @@ def panel_rects(size, entries: list, n_curve: int, mfac: float = 1.0, text_pt: f
     if not is_stacked(size):
         return fit_layout([image_aspect(e[2], mfac) if img else None
                            for img, e in zip(image, entries)], n_curve, size=size)
-    _, fw, _ = fig_geometry(size)
-    width_in = (1 - 2 * STACK_SIDE) * fw
     items = []
     for img, entry in zip(image, entries):
         kind, label, film = entry[:3]
         if kind == "text":
             info = entry[3] if len(entry) > 3 and isinstance(entry[3], dict) else {}
-            items.append(StackItem(text_h=text_height(info.get("body") or "", bool(label), text_pt, width_in),
-                                   above=bool(info.get("above"))))
+            items.append(StackItem(text=(info.get("body") or "", bool(label), text_pt), above=bool(info.get("above"))))
         else:
             items.append(StackItem(image_geometry(film, mfac) if img else None, LABEL_IN if label else 0.0, img))
     return stack_layout(size, items + [StackItem() for _ in range(n_curve)], mfac)
