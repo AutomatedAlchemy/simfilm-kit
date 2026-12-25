@@ -902,6 +902,34 @@ def test_a_legend_handle_shows_one_full_dash_period_of_the_thickest_pattern(tmp_
     assert panel.legend.handlelength <= film.LEGEND_HANDLE_MAX
 
 
+def _curve_panel(comp):
+    return next(p for p in comp.panels if getattr(p, "logy", False))
+
+
+def test_the_legend_place_counts_end_markers_and_guide_labels(tmp_path, monkeypatch):
+    film = _film_module()
+    from matplotlib.transforms import Bbox
+    comp = compose(film, all_kinds(), two_runs(tmp_path), title="Titel")
+    panel = _curve_panel(comp)
+    names = [n for n, _ in panel.legend_obstacles()]
+    assert sum(n.startswith("the end of curve") for n in names) == 2
+    assert sum(n.startswith("the guide label") for n in names) == 2
+    assert panel.legend_hides() == []
+    # a marker or label under the preferred place moves the legend, and nothing is hidden
+    corner = panel.legend.get_window_extent(comp.renderer)
+    monkeypatch.setattr(panel, "legend_obstacles", lambda: [("the end of curve x", corner)])
+    first = panel.legend_loc
+    panel.legend.remove()
+    panel._legend(comp.fig, "best")
+    assert panel.legend_loc != first and panel.legend_hides() == []
+    # a place that has to be kept (set by hand) and covers something is reported
+    panel.legend.remove()
+    panel._legend(comp.fig, first)
+    assert panel.legend_hides() == ["the end of curve x"]
+    warn = [w for w in film.layout_warnings(comp) if w["name"] == f"legend_covers_{panel.spec['id']}"]
+    assert len(warn) == 1 and warn[0]["value"] == 1 and "the end of curve x" in warn[0]["text"]
+
+
 def test_the_engine_names_the_theme_key_of_a_file_it_cannot_open(tmp_path):
     film = _film_module()
     junk = tmp_path / "junk.png"

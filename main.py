@@ -108,7 +108,8 @@ title does not fit beside the readout even at 20 pt (`title_cut`; a long title f
 shrinks from 27 pt); caption N (index in `captions`, from 0) is cut (`caption_cut_N`); the
 footer is cut (`footer_cut`); a character is not in the font DejaVu Sans and shows as an
 empty box (`glyph_missing`, names the character); a guide lies wholly outside the axis
-limits and is not drawn (`guide_hidden_ID_I`). The look adds four more, see Look.
+limits and is not drawn (`guide_hidden_ID_I`); the legend covers the end marker of a curve
+or a guide label (`legend_covers_ID`; set `legend_loc`). The look adds four more, see Look.
 
 Captions and the footer are measured before drawing. In a 16:9 film (any size) a caption
 line at 22 pt holds about 116 characters of German text. A longer caption is wrapped to
@@ -244,7 +245,8 @@ all y values are above 0, so slope guides can be added. Sources whose sync quant
   the image panel of the same source shows, so marker and image agree; "tau" puts it at τ.
 - `curve.legend_loc`: a matplotlib position ("upper left", "lower right", ...),
   "outside" (right of the axes, inside the panel) or "best" (default; chosen once from the
-  complete curves). The legend appears when the panel has more than one series.
+  complete curves, the end markers and the guide labels). The legend appears when the panel
+  has more than one series.
 - `guides` need log-log axes. A guide is drawn thinner than a series (1.2 against 2.6),
   in a darker shade of the colour of the series it is anchored to (`series`, index,
   default 0), with sparse dashes that no series uses (gaps of 9.6 pt; a series has at most

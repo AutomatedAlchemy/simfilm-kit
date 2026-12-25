@@ -43,6 +43,7 @@ SERIES_STYLES = ["-", (0, (7, 3)), (0, (1.5, 2.2)), (0, (7, 2.5, 1.5, 2.5)), (0,
                  (0, (10, 2, 2, 2, 2, 2))]
 # a slope guide never looks like a series: thinner, a shade of its series' colour (themes.
 # guide_color), and gaps of 8 line widths (9.6 pt), longer than any gap of a series
+LEGEND_OBSTACLE_PX = 400    # a legend place counts like this much curve length per hidden end marker or guide label
 LEGEND_HANDLE_MIN = 2.0     # legend handle length in font sizes (the matplotlib default)
 LEGEND_HANDLE_MAX = 6.0     # a dash pattern longer than this is shown cut
 GUIDE_DASHES = [(0, (5, 8)), (0, (1.5, 8)), (0, (10, 8, 1.5, 8)), (0, (2.5, 8)), (0, (14, 8))]
@@ -428,6 +429,16 @@ class Panel:
         need = max(self.dash_periods, default=0.0) / self.comp.sizes["tick"]
         return min(max(LEGEND_HANDLE_MIN, need), LEGEND_HANDLE_MAX)
 
+    def legend_obstacles(self) -> list:
+        """[(name, display Bbox)] of what the legend should not hide besides the curves: the
+        resting end marker of each curve and the guide labels."""
+        return []
+
+    def legend_hides(self, leg=None) -> list:
+        """The names of the obstacles that the legend (default: the drawn one) covers."""
+        box = (leg or self.legend).get_window_extent(self.comp.renderer).padded(4)
+        return [name for name, b in self.legend_obstacles() if box.overlaps(b)]
+
     def _covered(self, leg, curves) -> float:
         """Display length (px) of the curves [(x, y)] that lies under the legend box."""
         return self._covered_box(leg.get_window_extent(self.comp.renderer).padded(4), curves)
@@ -483,7 +494,9 @@ class Panel:
             scores = []
             for cand in LEGEND_CANDIDATES:
                 leg = no_math_legend(self.ax, loc=cand, **style)
-                scores.append((self._covered(leg, curves), LEGEND_CANDIDATES.index(cand), cand))
+                hidden = len(self.legend_hides(leg))
+                scores.append((self._covered(leg, curves) + LEGEND_OBSTACLE_PX * hidden,
+                               LEGEND_CANDIDATES.index(cand), cand))
                 leg.remove()
             loc = min(scores)[2]
         self.legend = no_math_legend(self.ax, loc=loc, **style)
@@ -848,6 +861,18 @@ class CurvePanel(Panel):
         line.guide_label = options[0][2]
         line.guide_label.covered = options[0][0]
         line.guide_label.covered_other = options[1][0]
+
+    def legend_obstacles(self) -> list:
+        half = 0.5 * self.comp.lw["marker"] * self.comp.dpi / 72 + 2
+        out = []
+        for s in self.series:
+            px, py = self.ax.transData.transform((s["x"][-1], s["y"][-1]))
+            out.append((f"the end of curve {s['line'].get_label()}", Bbox.from_bounds(px - half, py - half, 2 * half, 2 * half)))
+        for line in self.ax.lines:
+            if hasattr(line, "guide_label"):
+                out.append((f"the guide label {line.guide_label.get_text()}",
+                            line.guide_label.get_window_extent(self.comp.renderer)))
+        return out
 
     def legend_curves(self) -> list:
         curves = [(s["x"], s["y"]) for s in self.series]
@@ -1280,6 +1305,13 @@ def layout_warnings(comp: Composer) -> list:
             out.append({"name": f"guide_hidden_{p.spec['id']}_{i}", "value": 0, "warn_lo": 1,
                         "text": f"panel {p.spec['id']}: guides[{i}] lies outside the axis limits and is not "
                                 f"drawn; set its `at` or `x_range`"})
+    for p in comp.panels:
+        if getattr(p, "legend", None) is not None:
+            hidden = p.legend_hides()
+            if hidden:
+                out.append({"name": f"legend_covers_{p.spec['id']}", "value": len(hidden), "warn_hi": 0,
+                            "text": f"panel {p.spec['id']}: the legend covers {', '.join(hidden)}; "
+                                    f"give legend_loc another place (\"outside\" puts it beside the axes)"})
     out += theme_warnings(comp)
     w_px, h_px = comp.size
     for p in comp.panels:
