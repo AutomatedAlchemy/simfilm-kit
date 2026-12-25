@@ -10,10 +10,10 @@ simrun repository (`docs/common.md` only links to it).
 
 | File | Runs under | Content |
 |---|---|---|
-| `main.py` | any python 3.9+, stdlib only | CLI, `--advertise` guard first, skill text, source resolution, simrun calculations |
+| `main.py` | any python 3.9+, stdlib only | CLI, `--advertise` guard first, skill text, source resolution, simrun calculations, `stage_themes` (copies theme font and logo files into the run) |
 | `board.py` | both sides, stdlib only | storyboard validation, τ mapping, frame choice, film-folder reader, `new` layout |
 | `video.py` | kit side, stdlib only | `import-video`: ffprobe, frame plan, ffmpeg decode, frames.csv/meta.json/curves.csv |
-| `themes.py` | both sides, stdlib only (a worker file, staged with the run) | built-in themes, lookup, merge, validation, contrast and colour-vision checks, staging of font and logo files |
+| `themes.py` | both sides, stdlib only (a worker file, staged with the run) | built-in themes, lookup, merge, validation, contrast checks, byte checks of font and logo files |
 | `film.py` | engine | matplotlib composer (one figure, artists updated per frame), contact sheet |
 | `worker.py` | engine | jobs `render`, `preview`, `export-manim`, `demo` in a run folder |
 | `demo.py` | engine | three synthetic sources: diffusing profile, coarsening field, tensile PNG frames |
