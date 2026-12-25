@@ -1109,6 +1109,19 @@ def test_several_themes_name_the_theme_in_the_warning(tmp_path):
     assert got[0]["text"].startswith("theme pale: ")
 
 
+def test_several_themes_name_the_theme_in_every_layout_warning(tmp_path):
+    film = _film_module()
+    long = "Vergröberung: Cahn-Hilliard (Masse erhalten) gegen Allen-Cahn (nicht erhalten)" * 2
+    b = board.validate(src.board_for(all_kinds(), size=[640, 360], title=long))
+    sources = film.load_sources(two_runs(tmp_path))
+    named = film.Composer(b, (640, 360), sources, (0.0, 3.0), theme_name="pale")
+    got = film.layout_warnings(named)
+    assert "title_cut" in [w["name"] for w in got]             # a warning whose name has no theme_ prefix
+    assert got and all(w["text"].startswith("theme pale: ") for w in got)
+    plain = film.Composer(b, (640, 360), sources, (0.0, 3.0))
+    assert not any(w["text"].startswith("theme ") for w in film.layout_warnings(plain))
+
+
 # ── 16 to 18. the theme in a run folder ─────────────────────────────────────
 
 ENGINE_OK = bool(main.engine_python()) and Path(main.engine_python()).is_file()

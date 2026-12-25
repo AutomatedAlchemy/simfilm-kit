@@ -1384,8 +1384,7 @@ def layout_warnings(comp: Composer) -> list:
     name = getattr(comp, "theme_name", None)
     if name:                                    # several themes in one preview: say which one
         for w in out:
-            if w["name"].startswith(("theme_", "logo_", "frames_white_")):
-                w["text"] = f"theme {name}: {w['text']}"
+            w["text"] = f"theme {name}: {w['text']}"
     return out
 
 
