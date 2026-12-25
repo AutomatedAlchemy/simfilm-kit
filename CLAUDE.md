@@ -106,10 +106,13 @@ needs room, and no phrase is cut without asking.
 - Stacked shapes (width / height < 1.25: square, 4:5, portrait): two-line header (title over the
   full width, readout under it on the left, a top-right logo level with the title), 1.25 in
   of room at the bottom (`BOTTOM_IN`, times the theme's margin factor), logo height from the short
-  side. `board.stack_layout` places the panels: images on top in source order, curves, profiles and
-  text below; 1 or 2 columns for each group; the arrangement with the largest smallest image wins,
-  then the larger curves, then fewer columns. A curve is at least 3.4 in high, an image at least
-  2 in, else `new` raises "too many panels for this size" (exit 2). An image cell shrinks to
+  side. `board.stack_layout` places the panels: images on top in source order, curves and profiles
+  below; 1 or 2 columns for each group; the arrangement with the largest smallest image wins,
+  then the larger curves, then fewer columns. A text panel is no part of that: it gets a row of its
+  own over the full width, above the images when the copied board had it above all of them, else
+  under everything, and a height from its lines (`board.text_height`: the lines `TextPanel` breaks
+  the body into at the theme's text size, plus room above and below, at most 3.4 in). A curve is at
+  least 3.4 in high, an image at least 2 in, else `new` raises "too many panels for this size" (exit 2). An image cell shrinks to
   the drawn image (as `fit_rect` does for a wide film) and sits centred in its cell. The colour bar
   goes below a field when `image_geometry` gives an image 5 % larger (the rule of FieldPanel).
 - `new BOARD.json --size S -o OUT.json` (copy): reads the raw JSON, resolves the image sources only for

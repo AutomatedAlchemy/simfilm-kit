@@ -24,6 +24,7 @@ import csv
 import json
 import math
 import struct
+import textwrap
 from pathlib import Path
 
 STORYBOARD_VERSION = 1
@@ -80,6 +81,12 @@ HEADER_IN = 1.1              # height of the two-line header (inches, at text_sc
 BOTTOM_IN = 1.25             # room for a two-line caption and the footer (inches)
 MIN_STACK_IMAGE_IN = 2.0     # `new` refuses a layout whose smallest image would be smaller
 MIN_STACK_CURVE_IN = 3.4     # a curve panel of a stacked layout is at least this high
+TEXT_TOP_IN = 0.2            # film.py TextPanel: the first line starts this far below the panel top,
+TEXT_TOP_LABEL_IN = 0.75     # or this far when the panel has a label
+TEXT_SIDE_IN = 0.4           # film.py TextPanel: the lines wrap this much narrower than the panel
+TEXT_CHAR_EM = 0.56          # film.py TextPanel: an average character is this many times the font size wide
+TEXT_LINE_EM = 1.4           # film.py TextPanel: the distance of two lines, times the font size
+TEXT_PAD_IN = 0.15           # room under the last line of a text panel in a stacked layout
 SIZE_NAMES = {"wide": (1920, 1080), "16:9": (1920, 1080), "square": (1080, 1080),
               "1:1": (1080, 1080), "4:5": (1080, 1350), "portrait": (1080, 1920),
               "9:16": (1080, 1920)}
@@ -1509,11 +1516,15 @@ TOO_MANY_PANELS = "too many panels for this size; use portrait, wide or fewer so
 
 class StackItem:
     """One panel of stack_layout: an image (fit = image_geometry, `band` = height of the label
-    band above it) or a flexible panel (curve, profile, text; fit None)."""
+    band above it), a text panel (`text_h`, see text_height) or a flexible panel (curve, profile;
+    fit None)."""
 
-    def __init__(self, geometry=None, band: float = LABEL_IN, image: bool = False):
+    def __init__(self, geometry=None, band: float = LABEL_IN, image: bool = False,
+                 text_h: float | None = None, above: bool = False):
         self.image = image
         self.band = band
+        self.text_h = text_h          # a text panel: its height in inches, a row of its own
+        self.above = above            # a text panel: above the images (else below the others)
         if image:
             self.aspect, self.margins, self.cbar = geometry or (1.0, FRAMES_MARGINS, False)
 
@@ -1555,6 +1566,16 @@ def _stack_rows(n: int, cols: int) -> list:
     return [min(cols, n - i) for i in range(0, n, cols)]
 
 
+def text_height(body: str, has_label: bool, size_pt: float, width_in: float) -> float:
+    """Height in inches that a text panel of a stacked film needs for `body` at `size_pt` in a
+    panel `width_in` wide: the lines film.py TextPanel breaks it into (at least one) plus the
+    room above and below them, but at most MIN_STACK_CURVE_IN, what a curve gets."""
+    chars = max(int((width_in - TEXT_SIDE_IN) * 72 / (size_pt * TEXT_CHAR_EM)), 10)
+    lines = sum(max(len(textwrap.wrap(p, chars)), 1) for p in (body or "").split("\n"))
+    top = TEXT_TOP_LABEL_IN if has_label else TEXT_TOP_IN
+    return min(top + lines * size_pt * TEXT_LINE_EM / 72 + TEXT_PAD_IN, MIN_STACK_CURVE_IN)
+
+
 def stack_layout(size, items: list, mfac: float = 1.0) -> list:
     """Rects [x, y, w, h] (fractions, origin top left) for a stacked (square or portrait) film,
     one per item, in the order of `items` (a list of StackItem).
@@ -1562,28 +1583,53 @@ def stack_layout(size, items: list, mfac: float = 1.0) -> list:
     The images are at the top in the order of the list, the other panels below. Images and the
     others take one or two columns each; the arrangement whose smallest image is largest wins, on
     a tie the one with the larger panels below, then the one with fewer columns. A curve panel is
-    at least MIN_STACK_CURVE_IN high. Raises BoardError when an image would be smaller than
-    MIN_STACK_IMAGE_IN."""
+    at least MIN_STACK_CURVE_IN high. A text panel (`text_h`) has a row of its own over the whole
+    width: above everything when its `above` is set, else under everything. It takes height but
+    no column. Raises BoardError when an image would be smaller than MIN_STACK_IMAGE_IN."""
     if not items:
         return []
     _, fw, fh = fig_geometry(size)
     x0, usable, gap = STACK_SIDE * fw, (1 - 2 * STACK_SIDE) * fw, STACK_GAP_IN
     top_in, bottom_in = HEADER_IN * mfac, BOTTOM_IN * mfac
     avail = fh - top_in - bottom_in
-    imgs = [i for i, it in enumerate(items) if it.image]
-    flex = [i for i, it in enumerate(items) if not it.image]
-    best = None
-    for c_img in ((1, 2) if len(imgs) > 1 else (1,)):
-        for c_rest in ((1, 2) if len(flex) > 1 else (1,)):
-            plan = _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap)
-            if plan is None:
-                continue
-            if best is None or _stack_better(plan, c_img + c_rest, *best):
-                best = (plan, c_img + c_rest)
-    if best is None or (imgs and best[0]["small"] < MIN_STACK_IMAGE_IN):
+    texts = [i for i, it in enumerate(items) if it.text_h is not None]
+    main = [i for i, it in enumerate(items) if it.text_h is None]
+    above = [i for i in texts if items[i].above]
+    below = [i for i in texts if not items[i].above]
+    blocks = len(texts) + (1 if main else 0)
+    sub_avail = avail - sum(items[i].text_h for i in texts) - gap * (blocks - 1)
+    cells = {}
+    if main:
+        if sub_avail <= 0:
+            raise BoardError(TOO_MANY_PANELS)
+        sub = [items[i] for i in main]
+        imgs = [i for i, it in enumerate(sub) if it.image]
+        flex = [i for i, it in enumerate(sub) if not it.image]
+        best = None
+        for c_img in ((1, 2) if len(imgs) > 1 else (1,)):
+            for c_rest in ((1, 2) if len(flex) > 1 else (1,)):
+                plan = _stack_plan(sub, imgs, flex, c_img, c_rest, usable, sub_avail, gap)
+                if plan is None:
+                    continue
+                if best is None or _stack_better(plan, c_img + c_rest, *best):
+                    best = (plan, c_img + c_rest)
+        if best is None or (imgs and best[0]["small"] < MIN_STACK_IMAGE_IN):
+            raise BoardError(TOO_MANY_PANELS)
+        shift = sum(items[i].text_h + gap for i in above)
+        for k, (cx, cy, cw, ch) in best[0]["cells"].items():
+            cells[main[k]] = (cx, cy + shift, cw, ch)
+    elif sub_avail < -1e-9:
         raise BoardError(TOO_MANY_PANELS)
+    y = 0.0
+    for i in above:
+        cells[i] = (0.0, y, usable, items[i].text_h)
+        y += items[i].text_h + gap
+    y = avail - sum(items[i].text_h + gap for i in below) + gap
+    for i in below:
+        cells[i] = (0.0, y, usable, items[i].text_h)
+        y += items[i].text_h + gap
     rects = [None] * len(items)
-    for index, (cx, cy, cw, ch) in best[0]["cells"].items():
+    for index, (cx, cy, cw, ch) in cells.items():
         rects[index] = [round((x0 + cx) / fw, 4), round((top_in + cy) / fh, 4),
                         round(cw / fw, 4), round(ch / fh, 4)]
     return rects
@@ -1696,17 +1742,30 @@ def _row(k: int, left, right, y, h, gap, cols=None) -> list:
     return [[round(left + i * (w + gap), 4), round(y, 4), round(w, 4), round(h, 4)] for i in range(k)]
 
 
-def panel_rects(size, entries: list, n_curve: int, mfac: float = 1.0) -> list:
+def panel_rects(size, entries: list, n_curve: int, mfac: float = 1.0, text_pt: float = 19) -> list:
     """Rects for the panels of a storyboard on `size`: one per entry of `entries` ((kind,
     has_label, Film or None) of each panel that is not a curve, in order), then n_curve curve
     panels. A wide film uses fit_layout, a square or portrait one stack_layout (which raises
-    BoardError when the panels do not fit)."""
-    image = [kind in ("field", "frames") and film is not None for kind, _, film in entries]
+    BoardError when the panels do not fit).
+
+    In a stacked film a "text" entry may carry a fourth item {"body": str, "above": bool}: the
+    text and whether the panel sits above the images. Its height comes from the number of lines
+    that `body` takes at `text_pt` (the text size of the theme), see text_height."""
+    image = [kind in ("field", "frames") and film is not None for kind, _, film in (e[:3] for e in entries)]
     if not is_stacked(size):
-        return fit_layout([image_aspect(film, mfac) if img else None
-                           for img, (_, _, film) in zip(image, entries)], n_curve, size=size)
-    items = [StackItem(image_geometry(film, mfac) if img else None, LABEL_IN if label else 0.0, img)
-             for img, (_, label, film) in zip(image, entries)]
+        return fit_layout([image_aspect(e[2], mfac) if img else None
+                           for img, e in zip(image, entries)], n_curve, size=size)
+    _, fw, _ = fig_geometry(size)
+    width_in = (1 - 2 * STACK_SIDE) * fw
+    items = []
+    for img, entry in zip(image, entries):
+        kind, label, film = entry[:3]
+        if kind == "text":
+            info = entry[3] if len(entry) > 3 and isinstance(entry[3], dict) else {}
+            items.append(StackItem(text_h=text_height(info.get("body") or "", bool(label), text_pt, width_in),
+                                   above=bool(info.get("above"))))
+        else:
+            items.append(StackItem(image_geometry(film, mfac) if img else None, LABEL_IN if label else 0.0, img))
     return stack_layout(size, items + [StackItem() for _ in range(n_curve)], mfac)
 
 

@@ -926,14 +926,14 @@ class TextPanel(Panel):
     def build(self, fig) -> None:
         x0, y0, w, h = self.box
         fw, fh = self.comp.fig_in
-        width_in = w * fw - 0.4
+        width_in = w * fw - board.TEXT_SIDE_IN
         size = self.comp.sizes["text"]
-        chars = max(int(width_in * 72 / (size * 0.56 * self.comp.char_factor)), 10)
-        top = y0 + h - (0.75 if self.spec.get("label") else 0.2) / fh
+        chars = max(int(width_in * 72 / (size * board.TEXT_CHAR_EM * self.comp.char_factor)), 10)
+        top = y0 + h - (board.TEXT_TOP_LABEL_IN if self.spec.get("label") else board.TEXT_TOP_IN) / fh
         paragraphs = (self.spec.get("text") or {}).get("body", "").split("\n")
         body = "\n".join(textwrap.fill(p, chars) if p.strip() else "" for p in paragraphs)
         fig.text(x0 + 0.2 / fw, top, body, ha="left", va="top", fontsize=size,
-                 color=self.comp.colors["label"], linespacing=1.4, parse_math=False)
+                 color=self.comp.colors["label"], linespacing=board.TEXT_LINE_EM, parse_math=False)
 
 
 PANEL_TYPES = {"frames": FramesPanel, "field": FieldPanel, "profile": ProfilePanel,

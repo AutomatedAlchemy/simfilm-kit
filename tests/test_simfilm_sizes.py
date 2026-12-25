@@ -512,3 +512,125 @@ def test_a_copy_into_another_folder_is_refused_when_the_board_has_relative_paths
     assert main._relative_paths(raw) == []
     raw["theme"] = [{"logo": {"file": "logo.png"}, "font": {"regular": "a.ttf", "bold": "/abs/b.ttf"}}]
     assert main._relative_paths(raw) == ["logo.png", "a.ttf"]
+
+
+# ── text panels in stacked films ────────────────────────────────────────────
+
+def _example_note():
+    """The text panel of the example storyboard (data/demo-storyboard.json)."""
+    panels = json.loads((src.KIT_DIR / "data" / "demo-storyboard.json").read_text(encoding="utf-8"))["panels"]
+    return next(p for p in panels if p["kind"] == "text")
+
+
+def _board_with_note(tmp_path, above=False):
+    """A wide storyboard: a field, a profile, a curve and the note of the example storyboard."""
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "fld", curves=True)
+    p = src.profile_film(tmp_path, "prf")
+    note = _example_note()
+    note_rect = [0.01, 0.085, 0.98, 0.1] if above else [0.52, 0.085, 0.47, 0.3]
+    raw = {"version": 1, "size": [1920, 1080], "fps": 30, "duration_s": 20, "title": "A title of some length",
+           "footer": "Footer text", "captions": [{"from": 0, "to": 1000, "text": "A short caption"}],
+           "sync": {"quantity": "t", "from": None, "to": None, "segments": [], "mixed_units": True},
+           "panels": [
+               {"id": "a", "kind": "field", "source": str(d), "rect": [0.01, 0.2, 0.3, 0.7], "label": "Field",
+                "field": {"cmap": "viridis"}},
+               {"id": "b", "kind": "profile", "source": str(p), "rect": [0.32, 0.2, 0.2, 0.7], "label": "Profile",
+                "profile": {}},
+               {"id": "t", "kind": "text", "rect": note_rect, "label": note["label"], "text": note["text"]},
+               {"id": "c", "kind": "curve", "source": str(d), "rect": [0.54, 0.2, 0.45, 0.7], "label": "Curve",
+                "curve": {"y": "L"}}]}
+    path = tmp_path / "note.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("above", [False, True])
+def test_a_note_gets_its_own_row_of_the_height_its_lines_need(tmp_path, shape, above):
+    path = _board_with_note(tmp_path, above=above)
+    out = tmp_path / "copy.json"
+    assert main.main(["new", str(path), "--size", shape, "-o", str(out)]) == 0
+    got = {p["id"]: p["rect"] for p in json.loads(out.read_text(encoding="utf-8"))["panels"]}
+    _, fig_w, fig_h = board.fig_geometry(SHAPES[shape])
+    note = got["t"]
+    assert note[0] == pytest.approx(board.STACK_SIDE, abs=1e-3) and note[2] == pytest.approx(0.98, abs=1e-3)
+    assert note[3] * fig_h < board.MIN_STACK_CURVE_IN                 # less than a curve gets
+    if above:
+        assert all(note[1] + note[3] <= r[1] for i, r in got.items() if i != "t")
+    else:
+        assert all(note[1] >= r[1] + r[3] for i, r in got.items() if i != "t")
+    others = [r for i, r in got.items() if i != "t"]
+    for r in others:                                                  # the note takes no column
+        for s in others:
+            assert r is s or board.overlap(r, s) == 0
+        assert board.overlap(note, r) == 0
+    assert max(r[1] + r[3] for r in got.values()) <= 1 - board.BOTTOM_IN / fig_h + 0.002
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("above", [False, True])
+def test_the_note_is_drawn_inside_its_panel_and_clear_of_the_others(tmp_path, shape, above):
+    film = _film_module()
+    path = _board_with_note(tmp_path, above=above)
+    out = tmp_path / "copy.json"
+    assert main.main(["new", str(path), "--size", shape, "-o", str(out)]) == 0
+    b = board.validate(json.loads(out.read_text(encoding="utf-8")))
+    size = SHAPES[shape]
+    small = (size[0] // 2, size[1] // 2)
+    comp = film.Composer(b, small, film.load_sources({p["source"]: p["source"] for p in b["panels"]
+                                                      if p["kind"] != "text"}), (0.0, 30.0))
+    try:
+        comp.draw(12.0)
+        w_px, h_px = small
+        spec = next(p for p in b["panels"] if p["kind"] == "text")
+        x0, y0, w, h = spec["rect"]
+        box = (x0 * w_px, (1 - y0 - h) * h_px, (x0 + w) * w_px, (1 - y0) * h_px)         # pixels, y up
+        body = next(t for t in comp.fig.texts if t.get_text().startswith("Allen-Cahn: nicht"))
+        bb = body.get_window_extent(comp.renderer)
+        assert bb.x0 >= box[0] and bb.x1 <= box[2] and bb.y0 >= box[1] and bb.y1 <= box[3]
+        for other in comp.panels:
+            if other.spec["id"] == "t":
+                continue
+            ob = other.drawing_bbox()
+            assert ob is None or ob.x1 <= bb.x0 or ob.x0 >= bb.x1 or ob.y1 <= bb.y0 or ob.y0 >= bb.y1
+        for t in comp.fig.texts:                                  # title, readout, caption and footer
+            if t is body or not t.get_text().strip() or not t.get_visible():
+                continue
+            tb = t.get_window_extent(comp.renderer)
+            assert tb.x1 <= bb.x0 or tb.x0 >= bb.x1 or tb.y1 <= bb.y0 or tb.y0 >= bb.y1
+    finally:
+        comp.close()
+
+
+def test_a_short_note_takes_less_than_a_long_one_and_at_most_what_a_curve_gets():
+    short = board.text_height("One line.", False, 19, 10.58)
+    long_ = board.text_height("\n".join(["A long paragraph that wraps over several lines " * 6] * 3), True, 19, 10.58)
+    assert short < long_ <= board.MIN_STACK_CURVE_IN
+    assert short == pytest.approx(board.TEXT_TOP_IN + 19 * board.TEXT_LINE_EM / 72 + board.TEXT_PAD_IN)
+    assert board.text_height("", False, 19, 10.58) == pytest.approx(short)               # at least one line
+    assert board.text_height("One line.", False, 22, 10.58) > short                      # larger text, larger panel
+
+
+def test_the_copy_sizes_the_note_by_the_text_scale_of_the_theme(tmp_path):
+    path = _board_with_note(tmp_path)
+    heights = {}
+    for scale in (0.75, 1.2):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["theme"] = [{"text_scale": scale}]
+        for p in raw["panels"]:
+            p.pop("label", None) if p["kind"] == "text" else None
+        (tmp_path / "s.json").write_text(json.dumps(raw), encoding="utf-8")
+        out = tmp_path / f"s{scale}.json"
+        assert main.main(["new", str(tmp_path / "s.json"), "--size", "portrait", "-o", str(out)]) == 0
+        heights[scale] = next(p["rect"][3] for p in json.loads(out.read_text())["panels"] if p["kind"] == "text")
+    assert heights[0.75] < heights[1.2]
+
+
+def test_a_square_board_with_a_field_a_profile_a_curve_and_a_note_is_not_refused(tmp_path):
+    pytest.importorskip("numpy")
+    d, p = src.field_film(tmp_path, "f", curves=True), src.profile_film(tmp_path, "p")
+    entries = [("field", True, board.Film(d)), ("profile", True, None),
+               ("text", True, None, {"body": _example_note()["text"]["body"], "above": False})]
+    rects = board.panel_rects(SHAPES["square"], entries, 1)
+    assert len(rects) == 4 and all(r is not None for r in rects)

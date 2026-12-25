@@ -1136,9 +1136,10 @@ def copy_storyboard(args, path: Path, out: Path) -> int:
     if out.resolve().parent != path.resolve().parent and (rel := _relative_paths(data)):
         raise UsageError(f"{path.name} has paths relative to its folder ({', '.join(rel[:4])}"
                          f"{', ...' if len(rel) > 4 else ''}); write the copy into the same folder")
-    mfac = 1.0
+    mfac, text_pt = 1.0, themes.text_sizes()["text"]
     if data.get("theme") is not None:
-        mfac = themes.margin_factor(themes.resolve(themes.load_layers(data["theme"], path.parent))["text_scale"])
+        scale = themes.resolve(themes.load_layers(data["theme"], path.parent))["text_scale"]
+        mfac, text_pt = themes.margin_factor(scale), themes.text_sizes(scale)["text"]
     entries, order = [], []
     for kind in (False, True):                        # the panels that are not curves, then the curves
         for i, p in enumerate(panels):
@@ -1152,8 +1153,9 @@ def copy_storyboard(args, path: Path, out: Path) -> int:
             order.append(i)
             if not kind:
                 entries.append((p.get("kind"), bool(p.get("label")), film))
+    _text_places(panels, order, entries)
     try:
-        rects = board.panel_rects(args.size, entries, len(order) - len(entries), mfac)
+        rects = board.panel_rects(args.size, entries, len(order) - len(entries), mfac, text_pt)
     except BoardError as exc:
         raise _usage_if_too_many(exc) from None
     data["size"] = list(args.size)
@@ -1168,6 +1170,24 @@ def copy_storyboard(args, path: Path, out: Path) -> int:
     print(f"size {args.size[0]} x {args.size[1]}; the panel places are new, everything else is copied. "
           f"Next: {KIT.cmd} preview {out} -o sheet.png")
     return 0
+
+
+def _text_places(panels: list, order: list, entries: list) -> None:
+    """Gives each "text" entry of the copy its body and whether the panel stood above all images
+    of the storyboard (its bottom edge is not below the top edge of the highest image). Such a note
+    stays above the images in a stacked film, any other goes below the curves."""
+    def rect_of(p):
+        r = p.get("rect")
+        return r if isinstance(r, list) and len(r) == 4 and all(board._is_num(v) for v in r) else None
+    tops = [rect_of(p)[1] for p in panels if p.get("kind") in ("field", "frames") and rect_of(p)]
+    for k, entry in enumerate(entries):
+        if entry[0] != "text":
+            continue
+        p = panels[order[k]]
+        rect, text = rect_of(p), p.get("text")
+        body = text.get("body") if isinstance(text, dict) else ""
+        above = bool(tops) and rect is not None and rect[1] + rect[3] <= min(tops) + 1e-6
+        entries[k] = (*entry, {"body": body if isinstance(body, str) else "", "above": above})
 
 
 def _size_arg(text: str) -> tuple:
