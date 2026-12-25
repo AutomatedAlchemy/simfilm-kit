@@ -679,7 +679,7 @@ def test_new_with_one_source_writes_no_colour_and_no_theme_key_without_a_theme(t
                for p in one["panels"])
 
 
-def test_new_command_writes_dark_light_or_the_file_asked_for(tmp_path, capsys):
+def test_new_command_writes_dark_light_or_the_file_asked_for(tmp_path, capsys, monkeypatch):
     pytest.importorskip("numpy")
     run = src.field_film(tmp_path, "a")
     out = tmp_path / "sb" / "b.json"
@@ -697,6 +697,11 @@ def test_new_command_writes_dark_light_or_the_file_asked_for(tmp_path, capsys):
     below = write(out.parent / "plain2.json", {"series_colors": ["#112233", "#445566"]})
     assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", str(below)]) == 0
     assert json.loads(out.read_text())["theme"] == "plain2.json"          # below it: relative
+    bare = write(out.parent / "bare", {"series_colors": ["#112233", "#445566"]})      # no .json in the name
+    monkeypatch.chdir(out.parent)
+    assert main.main(["new", str(run), "-o", str(out), "--force", "--theme", "./bare"]) == 0
+    assert json.loads(out.read_text())["theme"] == "./bare"               # "bare" alone would be read as a name
+    assert themes.load_layers(json.loads(out.read_text())["theme"], out.parent)[0]["kind"] == "file"
     assert f"(light background; for a dark one: --theme dark,{lab})" in text
     capsys.readouterr()
     paper = lab_theme(tmp_path)                                  # sets a background of its own

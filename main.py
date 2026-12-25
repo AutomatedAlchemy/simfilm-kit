@@ -951,6 +951,8 @@ def _new_theme(text, out: Path) -> tuple:
             path = Path(part).expanduser().resolve()
             try:
                 part = path.relative_to(out.parent.resolve()).as_posix()
+                if not themes.is_path(part):        # "mytheme" would be read as a theme name
+                    part = "./" + part
             except ValueError:
                 part = str(path)
         fixed.append(part)
