@@ -65,6 +65,8 @@ LOGO_PLATE_PAD = 0.06          # in; the plate is wider than the logo by this on
 LOGO_SIDE = 0.18               # in, as the title
 LOGO_GAP = 0.2                 # in between the logo and the text beside it
 HEADER_TITLE_TOP_IN = 0.16     # in from the top to the title
+MARKER_COVERED = 1e4           # cost of a guide label on an end marker, more than any stretch of curve
+GUIDE_LABEL_FRACTIONS = (0.5, 0.0, 0.25, 0.75)    # extra label places along a guide (stacked films), 0 = its start
 HEADER_LINE_GAP_IN = 0.06      # in between the title line and the readout line of a stacked header
 MIN_CONTRAST_TEXT = 4.5
 MIN_CONTRAST_LINE = 3.0
@@ -848,27 +850,49 @@ class CurvePanel(Panel):
         # the label sits at the line's end: above or below it, ending there or starting there.
         # Of the four places the one wins that covers the least of the complete series curves
         # and of the guide itself and stays inside the axes; ties keep the order below.
+        # In a stacked film (a flat curve panel) the end places can all be covered. Then more
+        # places along the guide compete by the same measure, and a place on an end marker of a
+        # curve counts as covered too. A wide film never gets them.
         curves = [(c["x"], c["y"]) for c in self.series] + [(xg, yg)]
         axes_box = self.ax.get_window_extent(self.comp.renderer)
-        options = []
-        places = ((6, "bottom", "right"), (-6, "top", "right"), (-6, "top", "left"), (6, "bottom", "left"))
-        for k, (dy, va, ha) in enumerate(places):
-            text = self.ax.annotate(label, (xg[1], yg[1]), xytext=(4 if ha == "left" else 0, dy),
-                                    textcoords="offset points", ha=ha, va=va, fontsize=self.comp.sizes["tick"],
-                                    color=color, annotation_clip=False)
+
+        def place(k, anchor, dx, dy, va, ha):
+            text = self.ax.annotate(label, anchor, xytext=(dx, dy), textcoords="offset points",
+                                    ha=ha, va=va, fontsize=self.comp.sizes["tick"], color=color,
+                                    annotation_clip=False)
             text.set_parse_math(False)
             box = text.get_window_extent(self.comp.renderer).padded(2)
             outside = not (box.x0 >= axes_box.x0 and box.x1 <= axes_box.x1
                            and box.y0 >= axes_box.y0 and box.y1 <= axes_box.y1)
-            options.append((self._covered_box(box, curves) + (1e6 if outside else 0.0), k, text))
+            return (self._covered_box(box, curves) + (1e6 if outside else 0.0), k, text, box)
+
+        places = ((6, "bottom", "right"), (-6, "top", "right"), (-6, "top", "left"), (6, "bottom", "left"))
+        options = [place(k, (xg[1], yg[1]), 4 if ha == "left" else 0, dy, va, ha)
+                   for k, (dy, va, ha) in enumerate(places)]
         options.sort(key=lambda o: (o[0], o[1]))
-        for _, _, text in options[1:]:
+        if self.comp.stacked and options[0][0] > 0:
+            markers = [b for _, b in self._end_boxes()]
+            options = [(cost + MARKER_COVERED * sum(box.overlaps(b) for b in markers), k, text, box)
+                       for cost, k, text, box in options]
+            k = len(places)
+            for frac in GUIDE_LABEL_FRACTIONS:
+                x = lo * (hi / lo) ** frac
+                anchor = (x, ay_ * (x / ax_) ** slope)
+                ha = "left" if frac == 0 else "center"
+                for dy, va in ((6, "bottom"), (-6, "top")):
+                    cost, _, text, box = place(k, anchor, 4 if ha == "left" else 0, dy, va, ha)
+                    options.append((cost + MARKER_COVERED * sum(box.overlaps(b) for b in markers),
+                                    k, text, box))
+                    k += 1
+            options.sort(key=lambda o: (o[0], o[1]))
+        for _, _, text, _ in options[1:]:
             text.remove()
         line.guide_label = options[0][2]
         line.guide_label.covered = options[0][0]
         line.guide_label.covered_other = options[1][0]
 
-    def legend_obstacles(self) -> list:
+    def _end_boxes(self) -> list:
+        """[(name, display box)] of the resting end marker of each curve that lies inside the axes."""
         half = 0.5 * self.comp.lw["marker"] * self.comp.dpi / 72 + 2
         axes_box = self.ax.get_window_extent(self.comp.renderer).padded(1)
         out = []
@@ -877,6 +901,10 @@ class CurvePanel(Panel):
             if not axes_box.contains(px, py):            # cut off by xlim or ylim: the marker is not drawn
                 continue
             out.append((f"the end of curve {s['line'].get_label()}", Bbox.from_bounds(px - half, py - half, 2 * half, 2 * half)))
+        return out
+
+    def legend_obstacles(self) -> list:
+        out = self._end_boxes()
         for line in self.ax.lines:
             if hasattr(line, "guide_label"):
                 out.append((f"the guide label {line.guide_label.get_text()}",

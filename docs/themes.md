@@ -27,6 +27,9 @@ This list covers the whole kit, not only the themes.
   shorter note (when the board has one) or fewer sources. A board without curves and profiles is centred as one block of the images and the
   notes above and below them or in cells below them. Each image row is as high as its tallest image, so a colour bar at the
   side leaves no extra gap to a note. A board with only notes starts at the top.
+- In a square, 4:5 or portrait film the label of a slope guide moves along the guide when its place at
+  the upper end of the line covers a curve or the guide. It stays inside the axes and clear of the
+  end marker of each curve. A wide film keeps its pixels.
 - A film with a width below 1.25 times its height that an older version could already draw (`size` set
   by hand) looks different now. Text and lines are scaled from the short side, the readout sits
   below the title, and the bottom has more room. Its panels keep their places, and the warning

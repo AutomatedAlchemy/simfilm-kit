@@ -245,6 +245,49 @@ def test_s4_guides_per_series_differ_and_are_labelled_at_their_end(tmp_path):
         board.validate(bad)
 
 
+# the coarsening demo curve (domain size over time), sampled
+FLAT_CURVE = [(0.5, 3.1), (1.0, 4.9), (1.5, 6.6), (2.0, 8.1), (3.0, 10.5), (4.0, 12.1), (6.0, 14.7),
+              (8.5, 17.3), (12.5, 20.2), (18.0, 23.6), (26.5, 27.2), (38.5, 30.0), (56.5, 33.7),
+              (83.0, 38.6), (121.5, 45.3), (178.0, 52.5), (261.5, 57.7), (383.5, 63.8), (400.0, 64.5)]
+
+
+def _guide_composer(tmp_path, rows, rect, size, tau, **guide):
+    film = _film_module()
+    a = coarsening_film(tmp_path, "a")
+    _csv(a / "curves.csv", ["t", "L_film"], [list(r) for r in rows])
+    comp = compose(film, [{"id": "c", "kind": "curve", "source": "a", "rect": rect,
+                           "curve": {"x": "t", "y": "L_film", "logx": True, "logy": True,
+                                     "guides": [{"slope": 0.5, "label": "Steigung 1/2", **guide}]}}],
+                   {"a": a}, tau, size=size)
+    panel = comp.panels[0]
+    (g,) = [ln for ln in panel.ax.lines if hasattr(ln, "guide_label")]
+    return comp, panel, g
+
+
+def test_a_guide_label_in_a_stacked_flat_panel_leaves_the_curve_and_the_marker(tmp_path):
+    # the curve panel of the demo storyboard in a portrait film: all four places at the end of
+    # the guide cover the curve or the guide
+    comp, panel, g = _guide_composer(tmp_path, FLAT_CURVE, [0.01, 0.6272, 0.98, 0.1771], (1080, 1920), (0.5, 400.0))
+    label = g.guide_label
+    assert label.covered == 0
+    assert label.xy[0] != pytest.approx(g.get_xdata()[-1])                  # not at the end of the guide
+    box = label.get_window_extent(comp.renderer)
+    axes_box = panel.ax.get_window_extent(comp.renderer)
+    assert axes_box.x0 <= box.x0 and box.x1 <= axes_box.x1 and axes_box.y0 <= box.y0 and box.y1 <= axes_box.y1
+    assert not any(box.overlaps(b) for _, b in panel._end_boxes())
+    # the legend still sees the label at its new place
+    assert [n for n, b in panel.legend_obstacles() if "guide label" in n and b.bounds == box.bounds]
+
+
+def test_a_wide_film_keeps_the_four_places_at_the_end_of_the_guide(tmp_path):
+    rows = [(10 * 2 ** k, 7 * 2 ** (0.33 * k)) for k in range(11)]
+    comp, panel, g = _guide_composer(tmp_path, rows, [0, 0.1, 1, 0.16], (1920, 1080), (10.0, 10240.0),
+                                     x_range=[20, 400])
+    assert g.guide_label.covered > 0                                         # every place is covered
+    assert g.guide_label.xy == (pytest.approx(g.get_xdata()[-1]), pytest.approx(g.get_ydata()[-1]))
+
+
+
 # ── S5 hidden before the first drawable point ───────────────────────────────
 
 def test_s5_log_axis_hides_line_and_marker_until_first_point(tmp_path):
