@@ -1325,15 +1325,46 @@ def caption_overlaps(comp: Composer) -> list:
     return out
 
 
+def _wide_rects(comp: Composer):
+    """The panel rects `new` would give these panels on a wide film (the order of the storyboard),
+    or None when they cannot be made. Panels that are not curves come first, then the curves, as in
+    the storyboard copy."""
+    panels = comp.board["panels"]
+    entries, order = [], []
+    try:
+        for curve in (False, True):
+            for i, p in enumerate(panels):
+                if (p.get("kind") == "curve") != curve:
+                    continue
+                order.append(i)
+                if not curve:
+                    film = comp.sources[p["source"]].film if p.get("kind") in ("field", "frames") else None
+                    entries.append((p.get("kind"), bool(p.get("label")), film))
+        rects = board.panel_rects(board.SIZE_NAMES["wide"], entries, len(order) - len(entries), comp.mfac)
+    except (board.BoardError, KeyError):
+        return None
+    out = [None] * len(panels)
+    for i, rect in zip(order, rects):
+        out[i] = rect
+    return out
+
+
 def shape_warning(comp: Composer):
     """layout_shape: a square or portrait film whose panels still sit where `new` puts them in a
-    wide film (top 0.085, bottom 0.92). Only `size` was changed; the panels are not made for it."""
+    wide film: in the band of fit_layout (top 0.085, bottom 0.92), or at the rects that `new`
+    gives the same panels on a wide film (smaller images are centred in that band). Only `size`
+    was changed; the panels are not made for it."""
     if not comp.stacked or not comp.panels:
         return None
     tops = [p.spec["rect"][1] for p in comp.panels]
     bottoms = [p.spec["rect"][1] + p.spec["rect"][3] for p in comp.panels]
-    if abs(min(tops) - board.WIDE_TOP) > 0.0005 or abs(max(bottoms) - board.WIDE_BOTTOM) > 0.0005:
-        return None
+    in_band = abs(min(tops) - board.WIDE_TOP) <= 0.0005 and abs(max(bottoms) - board.WIDE_BOTTOM) <= 0.0005
+    if not in_band:
+        wide = _wide_rects(comp)
+        if wide is None or not all(
+                all(abs(a - b) <= 0.001 for a, b in zip(p.spec["rect"], rect))
+                for p, rect in zip(comp.panels, wide)):
+            return None
     w, h = comp.board["size"]
     return {"name": "layout_shape", "value": 1, "warn_hi": 0,
             "text": f"size is {w} x {h}, but the panels sit where a wide film has them, so the header and "

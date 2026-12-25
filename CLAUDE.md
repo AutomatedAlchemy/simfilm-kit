@@ -114,7 +114,7 @@ needs room, and no phrase is cut without asking.
   goes below a field when `image_geometry` gives an image 5 % larger (the rule of FieldPanel).
 - `new BOARD.json --size S -o OUT.json` (copy): reads the raw JSON, resolves the image sources only for
   their aspect, writes `size` and the `rect` of every panel and nothing else. `layout_shape` warns
-  when a stacked board still has its panels where `fit_layout` puts them (top 0.085, bottom 0.92).
+  when a stacked board still has its panels where `fit_layout` puts them (top 0.085, bottom 0.92) or at the rects `new` gives the same panels on a wide film (small images are centred there).
 - Render: the parent builds one composer for the layout warnings; each pool worker (spawn, not fork, because forked workers broke matplotlib 3.11 text rendering) builds its own; raw RGB into `libx264 -crf
   18 -pix_fmt yuv420p` in 5 s chunks (`SIMFILM_CHUNK_S`), up to `--np` workers, joined with
   `concat -c copy`. Resume keeps chunks with `.mp4` and matching `.json` note.

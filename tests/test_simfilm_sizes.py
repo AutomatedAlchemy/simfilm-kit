@@ -328,6 +328,31 @@ def test_layout_shape_warns_when_only_the_size_was_changed(tmp_path):
         comp.close()
 
 
+@pytest.mark.parametrize("kinds, curves", [("frames", False), ("frames3", True)])
+def test_layout_shape_warns_for_the_centred_images_of_a_shrunk_wide_board(tmp_path, kinds, curves):
+    """`new` on a wide film centres small images, so the panels are not in the band 0.085 to 0.92;
+    the warning must still fire when only `size` is changed."""
+    film = _film_module()
+    if kinds == "frames":
+        dirs = [src.frames_film(tmp_path, n, size=(80, 60)) for n in ("a", "b")]
+        for d in dirs:
+            (d / "curves.csv").unlink()
+    else:
+        dirs = [src.frames_film(tmp_path, n, size=(80, 60)) for n in ("a", "b", "c")]
+    films = [(str(d), board.Film(d)) for d in dirs]
+    wide = board.new_board(films, title="A title", sync="t", mixed_units=True, language="en")
+    tops = [p["rect"][1] for p in wide["panels"]]
+    assert abs(min(tops) - board.WIDE_TOP) > 0.0005                # outside the old band test
+    if curves:
+        assert any(p["kind"] == "curve" for p in wide["panels"])
+    wide["size"] = [1080, 1920]
+    comp = film.Composer(board.validate(wide), (540, 960), film.load_sources({s: s for s, _ in films}), (0.0, 30.0))
+    try:
+        assert "layout_shape" in [w["name"] for w in film.layout_warnings(comp)]
+    finally:
+        comp.close()
+
+
 def test_a_stacked_title_cut_names_the_width_not_the_readout(tmp_path):
     film = _film_module()
     for size in [(1080, 1920), (1920, 1080)]:
