@@ -867,9 +867,12 @@ class CurvePanel(Panel):
 
     def legend_obstacles(self) -> list:
         half = 0.5 * self.comp.lw["marker"] * self.comp.dpi / 72 + 2
+        axes_box = self.ax.get_window_extent(self.comp.renderer).padded(1)
         out = []
         for s in self.series:
             px, py = self.ax.transData.transform((s["x"][-1], s["y"][-1]))
+            if not axes_box.contains(px, py):            # cut off by xlim or ylim: the marker is not drawn
+                continue
             out.append((f"the end of curve {s['line'].get_label()}", Bbox.from_bounds(px - half, py - half, 2 * half, 2 * half)))
         for line in self.ax.lines:
             if hasattr(line, "guide_label"):
@@ -1417,10 +1420,10 @@ def logo_contrast(comp):
         return 0.0, "the logo has no visible pixels"
     med = "#%02x%02x%02x" % tuple(int(v) for v in np.median(seen, axis=0))
     behind, what = ((cfg["plate"], "plate") if cfg.get("plate") else (comp.colors["background"], "background"))
-    ratio = themes.contrast(med, behind)
-    return round(ratio, 2), (f"the logo (median colour {med}) has a contrast of {ratio:.1f} against the "
-                             f"{what} {behind}, below {MIN_CONTRAST_LOGO:g}; it is hard to see. Give the "
-                             f"logo a `plate` colour or use another theme")
+    ratio = themes.below(themes.contrast(med, behind))
+    return ratio, (f"the logo (median colour {med}) has a contrast of {ratio:.2f} against the {what} {behind}, "
+                   f"below {MIN_CONTRAST_LOGO:g}; it is hard to see. Give the logo a `plate` colour or use "
+                   f"another theme")
 
 
 def theme_warnings(comp) -> list:
@@ -1437,20 +1440,20 @@ def theme_warnings(comp) -> list:
             if ratio < MIN_CONTRAST_LINE:
                 hint = ("use a position such as 1, it follows the theme" if item["fixed"]
                         else "choose another colour or theme")
-                out.append({"name": f"theme_series_contrast_{p.spec['id']}_{n}", "value": round(ratio, 2),
+                out.append({"name": f"theme_series_contrast_{p.spec['id']}_{n}", "value": themes.below(ratio),
                             "warn_lo": MIN_CONTRAST_LINE,
                             "text": f"panel {p.spec['id']}: series {n} ({item['label']}) is drawn in "
-                                    f"{item['color']}, which has a contrast of {ratio:.1f} against the plot "
-                                    f"colour {plot}, below {MIN_CONTRAST_LINE:g}; {hint}"})
+                                    f"{item['color']}, which has a contrast of {themes.below(ratio):.2f} "
+                                    f"against the plot colour {plot}, below {MIN_CONTRAST_LINE:g}; {hint}"})
     ref = comp.colors["reference"]
     ratio = themes.contrast(ref, plot)
     if ratio < MIN_CONTRAST_LINE:
         for p in comp.panels:
             if getattr(p, "ref_line", None) is not None:
-                out.append({"name": f"theme_reference_contrast_{p.spec['id']}", "value": round(ratio, 2),
+                out.append({"name": f"theme_reference_contrast_{p.spec['id']}", "value": themes.below(ratio),
                             "warn_lo": MIN_CONTRAST_LINE,
                             "text": f"panel {p.spec['id']}: the reference line is drawn in {ref}, which has a "
-                                    f"contrast of {ratio:.1f} against the plot colour {plot}, below "
+                                    f"contrast of {themes.below(ratio):.2f} against the plot colour {plot}, below "
                                     f"{MIN_CONTRAST_LINE:g}; choose another `reference` colour or theme"})
     got = logo_contrast(comp)
     if got is not None and (got[0] < MIN_CONTRAST_LOGO):
