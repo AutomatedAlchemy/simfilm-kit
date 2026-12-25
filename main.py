@@ -3,8 +3,8 @@
 one named quantity (time, strain, ...).
 
 It reads the film/ folders that the kits write (frames.csv plus PNG frames, a field.npy
-or a profile.npy, optional curves.csv), takes a storyboard (JSON) and renders an MP4 with
-matplotlib and ffmpeg. Every render, preview and export is a run folder in
+or a profile.npy, optional curves.csv), takes a storyboard (JSON) and renders an MP4, GIF or
+WebM with matplotlib and ffmpeg. Every render, preview and export is a run folder in
 ~/simfilm/runs/ (env SIMFILM_RUNS), handled by simrun.
 
 Standard library only, Python 3.9+. The worker runs under the engine python
@@ -21,7 +21,7 @@ from pathlib import Path
 SCRIPT_PATH = Path(__file__).resolve()
 SCRIPT_DIR = SCRIPT_PATH.parent
 PACKAGE = "simfilm"
-KIT_VERSION = "0.2.0"
+KIT_VERSION = "0.3.0"
 SKILL_NAME = "simfilm-kit"
 SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
 SKILL_FILE = SKILL_DIR / "SKILL.md"
@@ -34,7 +34,7 @@ METADATA = {
     "desktop_file": "simfilm-kit.desktop",
     "icon": "video-x-generic",
     "desc": "Videos from simulation runs: several runs side by side, images and curves kept in step "
-            "through one named quantity (time, strain); storyboard JSON, contact sheets, MP4 via ffmpeg, "
+            "through one named quantity (time, strain); storyboard JSON, contact sheets, MP4, GIF or WebM via ffmpeg, "
             "export for manim-kit's sim template.",
     "terminal": True,
     "args": [],
@@ -49,7 +49,7 @@ CMD = "simfilm-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Make videos from simulation runs with simfilm-kit — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4 (draft 480p or final 1080p), choose a look (dark mode, light, high contrast, colour-blind safe) or your own colours, font and logo, look at a contact sheet of the film without playing it, inspect a film/ folder, export a field run for manim-kit's sim template, or import a measured slow-motion video as a source on its real time scale. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder", "put my 240 fps slow-motion clip next to the simulation", "make the video dark", "use our logo"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern", "Zeitlupenvideo neben die Simulation", "dunkles Design", "Farben ändern", "andere Schriftart". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
+description: Make videos from simulation runs with simfilm-kit — several runs side by side (atom images, fields, concentration profiles, diffraction images) with their curves, all kept in step through one named quantity such as time or strain; write a storyboard (JSON) from runs of meso-kit, lammps-kit or em-kit, render it as an MP4/GIF/WebM (draft 480p or final 1080p), choose a look (dark mode, light, high contrast, colour-blind safe) or your own colours, font and logo, look at a contact sheet of the film without playing it, inspect a film/ folder, export a field run for manim-kit's sim template, or import a measured slow-motion video as a source on its real time scale. Use when the user asks "make a video of these runs", "put the two diffusion runs side by side", "film of the tensile test with the stress-strain curve", "render the storyboard", "show me a contact sheet of the film", "export this run for manim", "what is in this film folder", "put my 240 fps slow-motion clip next to the simulation", "make the video dark", "use our logo"; German "mach ein Video aus den Läufen", "Film aus dem Drehbuch", "die beiden Läufe nebeneinander", "Zugversuch als Video mit Spannungs-Dehnungs-Kurve", "Kontaktbogen vom Film", "Drehbuch rendern", "Zeitlupenvideo neben die Simulation", "dunkles Design", "Farben ändern", "andere Schriftart". NOT for running the simulations themselves (meso-kit, lammps-kit, em-kit, atoms-kit), NOT for Manim scenes (manim-kit), NOT for generated or AI video (video-gen, storyreel), NOT for audio or narration.
 ---
 
 # simfilm-kit: videos from simulation runs
@@ -93,8 +93,9 @@ or names an existing folder (an MP4 named after the run), else render exits 2 be
 starts. `.mp4` writes a copy of `film.mp4`. `.gif` and `.webm` are made from it after the
 render and also stay in the run folder (`film.gif`, `film.webm`). A GIF fits a box of 720 x
 720 pixels (never enlarged, a portrait film becomes 406 x 720), 12 fps, 128 colours, no dither,
-endless loop. A WebM is VP9 at full size and frame rate; it is only about 12 % smaller than the
-MP4 and needs `libvpx-vp9` in ffmpeg (`doctor` says whether it is there; without it a `.webm`
+endless loop. A WebM is VP9 at full size and frame rate; it was only 7 to 13 % smaller than
+the MP4 in three test films, and it needs `libvpx-vp9` in ffmpeg (`doctor` says whether it is
+there; without it a `.webm`
 exits 2). The GIF check `gif_bytes` warns above 10 MB: render a shorter film or use the MP4. If
 only the conversion fails, the MP4 stays and the check `export` fails.
 A finished render needs no new rendering for another format: `{CMD} render RUN -o film.gif`

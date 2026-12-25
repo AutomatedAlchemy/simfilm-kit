@@ -1365,7 +1365,7 @@ def test_skill_description_names_the_look_and_stays_within_the_limit():
     text = line[len("description: "):]
     assert len(text) <= 1536 and ": " not in text
     for phrase in ("dark mode", "high contrast", "colour-blind", "logo", "dunkles Design", "Farben ändern",
-                   "Schriftart"):
+                   "Schriftart", "MP4/GIF/WebM"):
         assert phrase in text, phrase
     assert '"theme": "dark"' in main.SKILL_MD_CONTENT and "## Look (themes)" in main.SKILL_MD_CONTENT
 

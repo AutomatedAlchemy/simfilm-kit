@@ -9,6 +9,25 @@ The data in the picture is synthetic (`demo.py`). The files that the picture nee
 does not hold are made by `python docs/make_theme_sources.py`. The command is in
 [gif-recipe.md](gif-recipe.md).
 
+## Changed in 0.3.0
+
+This list covers the whole kit, not only the themes.
+
+- `render -o` also takes `.gif` and `.webm`. `render RUN -o film.gif` converts a finished render
+  without rendering again.
+- `new --size` and `size` in the storyboard take `wide`, `square`, `4:5`, `portrait` or
+  `WIDTHxHEIGHT`. `new` arranges the panels for the shape.
+- `new board.json --size portrait -o board-portrait.json` copies a storyboard onto another size.
+- A film with a width below 1.25 times its height that an older version could already draw (`size` set
+  by hand) looks different now. Text and lines are scaled from the short side, the readout sits
+  below the title, and the bottom has more room. Its panels keep their places, and the warning
+  `layout_shape` names the copy command when they are still the places of a wide film.
+- `--draft` keeps the shape of the film. The short side becomes 480. A 1920 x 1080 film still gives
+  854 x 480.
+- A wide film (1920 x 1080, 1280 x 720) keeps its pixels.
+- Dark pictures in a light film give the warning `frames_dark_ID`.
+- The atom pictures of `simfilm-kit demo` have the background of the dark theme.
+
 ## Changed in 0.2.0
 
 - `new` writes `"theme": "dark"` into the storyboard. `--theme light` writes a white film for papers,
