@@ -161,6 +161,12 @@ def guide_color(series_color, plot="#ffffff") -> tuple:
 
 # ── text and lines ──────────────────────────────────────────────────────────
 
+def below(ratio: float) -> float:
+    """A ratio that missed its limit, for the report: two decimals, rounded down, so that
+    4.4999 stays below 4.5."""
+    return math.floor(ratio * 100) / 100
+
+
 def contrast_warnings(theme: dict) -> list:
     """Warnings for theme colours below the text contrast 4.5: text, label, muted, axes and
     end_note against the background, axes against the plot, caption_text against caption_fill.
@@ -172,9 +178,9 @@ def contrast_warnings(theme: dict) -> list:
     for name, key, against in pairs:
         ratio = contrast(c[key], c[against])
         if ratio < MIN_TEXT_CONTRAST:
-            out.append({"name": f"theme_contrast_{name}", "value": round(ratio, 2),
+            out.append({"name": f"theme_contrast_{name}", "value": below(ratio),
                         "warn_lo": MIN_TEXT_CONTRAST,
-                        "text": f"theme colour {key} {c[key]} has a contrast of {ratio:.1f} against "
+                        "text": f"theme colour {key} {c[key]} has a contrast of {below(ratio):.2f} against "
                                 f"{against} {c[against]}, below {MIN_TEXT_CONTRAST:g}; the text is hard "
                                 f"to read"})
     return out

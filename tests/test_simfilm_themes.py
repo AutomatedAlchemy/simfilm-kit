@@ -1057,6 +1057,15 @@ def test_a_reference_line_weak_on_the_plot_warns_for_the_profile_panel(tmp_path)
     assert not [w for w in film.layout_warnings(comp) if w["name"].startswith("theme_reference")]
 
 
+def test_null_in_a_profile_look_means_not_set(tmp_path):
+    film = _film_module()
+    s = two_runs(tmp_path)
+    null = [{**p, "profile": {"color": None, "width": None}} if p["kind"] == "profile" else p for p in all_kinds()]
+    comp, plain = compose(film, null, s), compose(film, all_kinds(), s)
+    assert [w["name"] for w in film.layout_warnings(comp)] == [w["name"] for w in film.layout_warnings(plain)]
+    assert (comp.draw(1.0) == plain.draw(1.0)).all()
+
+
 def test_the_old_fourth_colour_warns_and_no_built_in_theme_does(tmp_path):
     film = _film_module()
     old = {"series_colors": themes.OLD_SERIES_COLORS}
@@ -1391,3 +1400,22 @@ def test_demo_atom_pictures_have_the_dark_theme_background(tmp_path):
     from PIL import Image
     pngs = sorted((tmp_path / "t").rglob("*.png"))
     assert pngs and Image.open(pngs[0]).convert("RGB").getpixel((0, 0)) == (0x14, 0x17, 0x1c)
+
+
+def test_an_end_marker_cut_off_by_xlim_is_no_legend_obstacle(tmp_path):
+    film = _film_module()
+    comp, _ = curve_panel(film, tmp_path / "a", "light", [{"label": "x"}], legend_loc="outside")
+    ends = [n for n, _ in comp.panels[0].legend_obstacles()]
+    assert ends == ["the end of curve x"]
+    x = comp.panels[0].series[0]["x"]
+    comp, _ = curve_panel(film, tmp_path / "b", "light", [{"label": "x"}], legend_loc="outside",
+                          xlim=[float(x[0]), float(x[0] + 0.98 * (x[-1] - x[0]))])
+    assert comp.panels[0].legend_obstacles() == []
+    assert not [w for w in film.layout_warnings(comp) if w["name"].startswith("legend_covers")]
+
+
+def test_a_contrast_just_below_its_limit_stays_below_it_in_the_report():
+    assert 4.495 < themes.contrast("#006ffb", "#ffffff") < 4.5
+    theme = themes.resolve(themes.load_layers({"colors": {"text": "#006ffb"}}, "."))
+    got = [w for w in themes.contrast_warnings(theme) if w["name"] == "theme_contrast_text"]
+    assert got[0]["value"] == 4.49 and got[0]["value"] < got[0]["warn_lo"] and "4.49" in got[0]["text"]
