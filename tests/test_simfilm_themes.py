@@ -1379,6 +1379,18 @@ def test_skill_description_names_the_look_and_stays_within_the_limit():
     assert '"theme": "dark"' in main.SKILL_MD_CONTENT and "## Look (themes)" in main.SKILL_MD_CONTENT
 
 
+def test_skill_description_names_the_shapes_and_the_gif_and_is_valid_yaml():
+    front = main.SKILL_MD_CONTENT.split("---")[1]
+    line = [ln for ln in front.splitlines() if ln.startswith("description: ")][0]
+    text = line[len("description: "):]
+    for phrase in ("(draft 480p or final 1080p; wide, square, portrait)", '"animated GIF"', '"Instagram"',
+                   '"Reel"', '"als GIF"', '"Hochformat"', '"quadratisch"', "kept in step by time or strain"):
+        assert phrase in text, phrase
+    assert "simfilm-kit —" not in text and "without playing it" not in text and " #" not in text
+    yaml = pytest.importorskip("yaml")
+    assert yaml.safe_load(front)["description"] == text
+
+
 def test_doctor_names_the_theme_folder_and_counts_own_themes(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SIMFILM_THEMES", str(tmp_path))
     monkeypatch.setenv("SIMFILM_RUNS", str(tmp_path / "runs"))
