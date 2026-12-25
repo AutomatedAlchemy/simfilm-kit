@@ -25,7 +25,8 @@ This list covers the whole kit, not only the themes.
   row high enough for its lines at the width of the cell. When neither fits, `new` stops with
   exit 2 and names what to try: portrait, 4:5 (when it is higher than the asked size), wide, a
   shorter note (when the board has one) or fewer sources. A board without curves and profiles is centred as one block of the images and the
-  notes above and below them; a board with only notes starts at the top.
+  notes above and below them. Each image row is as high as its tallest image, so a colour bar at the
+  side leaves no extra gap to a note. A board with only notes starts at the top.
 - A film with a width below 1.25 times its height that an older version could already draw (`size` set
   by hand) looks different now. Text and lines are scaled from the short side, the readout sits
   below the title, and the bottom has more room. Its panels keep their places, and the warning

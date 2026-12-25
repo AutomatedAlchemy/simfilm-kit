@@ -116,8 +116,9 @@ needs room, and no phrase is cut without asking.
   (as before notes had rows), in a row high enough for the lines of its notes at the width of the
   cell. A curve is at least 3.4 in high, an image at least 2 in, else `new` raises "too many
   panels for this size" (exit 2). Free height (no curves or profiles): the images and the notes
-  directly above or below them are centred as one block; a board with only notes starts at the
-  top. An image cell shrinks to
+  directly above or below them are centred as one block, each image row as high as its tallest
+  fitted image (a colour bar at the side needs no room below), so the gap to a note is the normal
+  one. A board with only notes starts at the top. An image cell shrinks to
   the drawn image (as `fit_rect` does for a wide film) and sits centred in its cell. The colour bar
   goes below a field when `image_geometry` gives an image 5 % larger (the rule of FieldPanel).
 - `new BOARD.json --size S -o OUT.json` (copy): reads the raw JSON, resolves the image sources only for

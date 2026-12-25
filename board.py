@@ -1734,6 +1734,12 @@ def _stack_plan(items, imgs, flex, c_img, c_rest, usable, avail, gap):
         if room <= 0:
             return None
         img_h = [h * room / sum(nat) for h in nat]
+    if not flex:                                   # nothing below: each row is as high as its tallest image
+        k = 0                                      # (a colour bar at the side needs less than one below)
+        for r, (n, h) in enumerate(zip(img_rows, img_h)):
+            ws = widths(n, c_img)
+            img_h[r] = max(min(items[imgs[k + j]].fitted(ws[j], h)[1], h) for j in range(n))
+            k += n
     cells, y, small, k = {}, 0.0, 1e9, 0
     for n, h in zip(img_rows, img_h):
         ws = widths(n, c_img)

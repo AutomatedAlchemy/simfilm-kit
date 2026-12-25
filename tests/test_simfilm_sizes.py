@@ -966,3 +966,47 @@ def test_the_example_storyboard_and_its_copies_give_no_text_outside_warning(tmp_
     for shape in SHAPES:
         code, _ = _copy_to(tmp_path, path, shape, f"{shape[0]}.json")
         assert code == 0 and _outside_warnings(tmp_path, tmp_path / f"{shape[0]}.json") == [], shape
+
+
+# ── the height of an image row when the colour bar sits at the side ─────────
+
+def _assert_block_with_normal_gaps(got, shape, first, last, between):
+    """`first`, then the images, then `last` (ids; None for no note) with the normal gap between neighbours,
+    and the block centred in the free height."""
+    fig_h = _fig_h(shape)
+    chain = [i for i in (first, between, last) if i]
+    for a, b in zip(chain, chain[1:]):
+        assert got[b][1] - (got[a][1] + got[a][3]) == pytest.approx(board.STACK_GAP_IN / fig_h, abs=2e-4), (a, b)
+    top_free = got[chain[0]][1] - board.HEADER_IN / fig_h
+    bottom_free = (1 - board.BOTTOM_IN / fig_h) - (got[chain[-1]][1] + got[chain[-1]][3])
+    assert top_free == pytest.approx(bottom_free, abs=2e-4)
+
+
+def test_a_colour_bar_at_the_side_does_not_widen_the_gap_to_the_note(tmp_path):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "sq", shape=(32, 32), curves=False)
+    path = _write(tmp_path, [_note(_lines(20), (0.01, 0.085, 0.98, 0.3), label=None), _field(d, (0.01, 0.4, 0.98, 0.5))],
+                  theme=[{"text_scale": 0.75}])
+    code, got = _copy_to(tmp_path, path, "portrait")
+    assert code == 0
+    _assert_a_sound_layout("portrait", got)
+    _assert_block_with_normal_gaps(got, "portrait", "t", None, "a")          # 0.13 in, was 0.78 in
+
+
+def test_a_wide_field_between_two_notes_in_4_5_has_the_normal_gap_on_both_sides(tmp_path):
+    pytest.importorskip("numpy")
+    d = src.field_film(tmp_path, "wide3", shape=(10, 30), curves=False)       # three times as wide as high
+    path = _write(tmp_path, [_note(_lines(3, "UPPER"), (0.01, 0.085, 0.98, 0.1), "t1", label=None),
+                             _field(d, (0.01, 0.2, 0.98, 0.5)),
+                             _note(_lines(3, "LOWER"), (0.01, 0.75, 0.98, 0.1), "t2", label=None)])
+    code, got = _copy_to(tmp_path, path, "4:5")
+    assert code == 0
+    _assert_a_sound_layout("4:5", got)
+    _assert_block_with_normal_gaps(got, "4:5", "t1", "t2", "a")
+    _assert_drawn_clear(tmp_path / "copy.json", "4:5", {"t1": "UPPER", "t2": "LOWER"})
+
+
+def test_boards_with_curves_keep_the_row_height_of_their_images():
+    image = board.StackItem((1.0, board.FRAMES_MARGINS, True), 0.0, True)
+    cells = board._stack_best([image, board.StackItem()], 10.5, 20.0, board.STACK_GAP_IN)["cells"]
+    assert cells[1][1] == pytest.approx(image.natural_height(10.5) + board.STACK_GAP_IN)
