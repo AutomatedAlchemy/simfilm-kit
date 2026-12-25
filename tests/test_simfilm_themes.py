@@ -630,10 +630,10 @@ def test_curve_keys_are_checked():
     with pytest.raises(BoardError, match=r"series\[0\].color: needs a position \(1, 2, \.\.\.\) or a colour, got 0"):
         board.validate(src.board_for(series))
     prof = [{"id": "p", "kind": "profile", "source": "s:r", "rect": [0, 0, 1, 1],
-             "profile": {"color": "navy", "width": 2, "style": "dotted"}}]
+             "profile": {"color": "navy", "width": 2}}]
     board.validate(src.board_for(prof))
-    prof[0]["profile"]["style"] = "x"
-    with pytest.raises(BoardError, match=r"profile.style"):
+    prof[0]["profile"]["style"] = "dotted"               # the profile line is always solid: not accepted, not ignored
+    with pytest.raises(BoardError, match=r"profile.style: unknown field"):
         board.validate(src.board_for(prof))
 
 

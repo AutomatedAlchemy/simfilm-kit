@@ -36,7 +36,7 @@ PANEL_KEYS = {"id", "kind", "source", "rect", "sync_column", "label", "field", "
               "curve", "text"}
 FIELD_KEYS = {"cmap", "vmin", "vmax", "interpolate", "label"}
 CURVE_LOOK_KEYS = {"color", "width", "style"}
-PROFILE_KEYS = {"xlim", "ylim", "reference", "xlabel", "ylabel", "legend", "legend_loc"} | CURVE_LOOK_KEYS
+PROFILE_KEYS = {"xlim", "ylim", "reference", "xlabel", "ylabel", "legend", "legend_loc", "color", "width"}
 CURVE_KEYS = {"x", "y", "xscale", "yscale", "logx", "logy", "ghost", "xlabel", "ylabel",
               "guides", "xlim", "ylim", "series", "label", "marker", "legend_loc"} | CURVE_LOOK_KEYS
 SERIES_KEYS = {"source", "x", "y", "label"} | CURVE_LOOK_KEYS
