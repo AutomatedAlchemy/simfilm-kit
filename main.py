@@ -1205,17 +1205,19 @@ def _output_format(value) -> str:
 
 
 def find_run_argument(spec: str):
-    """The run folder when the argument of `render` names a finished run, else None.
+    """The run folder when the argument of `render` names a run, else None.
 
     A run is a run name (`render-3`, a folder of the runs root), a run address (`simfilm:last`,
-    `simfilm:render-3`) or a folder with a result.json. Anything else is a storyboard path, so a
-    typo still gives "no such storyboard". `simfilm:last` is the newest finished render."""
+    `simfilm:render-3`) or a run folder (one with a result.json or a job.json, finished or not).
+    Anything else is a storyboard path, so a typo still gives "no such storyboard".
+    `simfilm:last` is the newest finished render."""
     spec = str(spec)
     path = Path(spec).expanduser()
     if path.is_file():
         return None
     if path.is_dir():
-        return path.resolve() if (path / simrun.RESULT_FILE).is_file() else None
+        held = (simrun.RESULT_FILE, simrun.JOB_FILE)
+        return path.resolve() if any((path / name).is_file() for name in held) else None
     root = KIT.runs_root()
     m = RUN_ADDRESS_RE.match(spec)
     if m:

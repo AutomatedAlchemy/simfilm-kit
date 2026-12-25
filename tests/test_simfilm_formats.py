@@ -219,6 +219,11 @@ def test_the_refusals_of_a_finished_run_exit_2(drafts, tmp_path, monkeypatch, ca
     (unfinished / "STATUS").write_text("failed 143\n")
     code, err = ask("render-77", "-o", str(tmp_path / "x.gif"))
     assert code == 2 and "not finished" in err
+    code, err = ask(str(unfinished), "-o", str(tmp_path / "x.gif"))          # the folder path, as the kit prints it
+    assert code == 2 and "not finished" in err
+    (unfinished / "result.json").unlink()                                   # a run that never collected
+    code, err = ask(str(unfinished), "-o", str(tmp_path / "x.gif"))
+    assert code == 2 and "not finished" in err
     other = drafts["runs"] / "preview-78"
     shutil.copytree(drafts["gif_run"], other)
     job = json.loads((other / "job.json").read_text())
