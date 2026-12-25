@@ -930,6 +930,21 @@ def test_the_legend_place_counts_end_markers_and_guide_labels(tmp_path, monkeypa
     assert len(warn) == 1 and warn[0]["value"] == 1 and "the end of curve x" in warn[0]["text"]
 
 
+def test_a_caption_that_covers_an_axis_label_is_warned_about(tmp_path):
+    film = _film_module()
+    long = "Ein Satz, der zwei Zeilen füllt. " * 5
+    runs = two_runs(tmp_path)
+    comp = compose(film, all_kinds(), runs, size=(1280, 720), captions=[{"from": 0.0, "to": 3.0, "text": long}])
+    assert film.caption_overlaps(comp) == [(0, "cur", "Zeit in s")]
+    warn = [w for w in film.layout_warnings(comp) if w["name"].startswith("caption_covers_")]
+    assert [w["name"] for w in warn] == ["caption_covers_0_cur"] and "Zeit in s" in warn[0]["text"]
+    assert comp.caption.get_text() == "" and not comp.caption.get_visible()        # the check leaves no trace
+    free = compose(film, all_kinds(), runs, size=(1280, 720), captions=[{"from": 0.0, "to": 3.0, "text": "Kurz."}])
+    assert [w for w in film.layout_warnings(free) if w["name"].startswith("caption_covers_")] == []
+    none = compose(film, all_kinds(), runs, size=(1280, 720))
+    assert film.caption_overlaps(none) == []
+
+
 def test_the_engine_names_the_theme_key_of_a_file_it_cannot_open(tmp_path):
     film = _film_module()
     junk = tmp_path / "junk.png"

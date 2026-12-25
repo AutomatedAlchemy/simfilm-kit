@@ -1272,6 +1272,35 @@ class Composer:
 
 # ── layout warnings ─────────────────────────────────────────────────────────
 
+def caption_overlaps(comp: Composer) -> list:
+    """[(caption index, panel id, label text)]: each axis or colour bar label that the box of a
+    caption covers, the caption drawn at its fitted size. Only the labels are judged; a caption may
+    lie over a picture."""
+    cap, out = comp.caption, []
+    state = (cap.get_text(), cap.get_fontsize(), cap.get_visible())
+    labels = []
+    for p in comp.panels:
+        for ax in p.drawn_axes():
+            ax.get_tightbbox(comp.renderer)             # puts the labels in their places
+            for axis in (ax.xaxis, ax.yaxis):
+                if axis.label.get_text() and axis.label.get_visible():
+                    labels.append((p.spec["id"], axis.label.get_text(), axis.label.get_window_extent(comp.renderer)))
+    for i, (text, size) in enumerate(getattr(comp, "caption_fit", [])):
+        cap.set_text(text)
+        cap.set_fontsize(size)
+        cap.set_visible(True)
+        cap.update_bbox_position_size(comp.renderer)      # the box is placed when the text is drawn
+        box = cap.get_bbox_patch().get_window_extent(comp.renderer)
+        for pid, label, lb in labels:
+            inter = Bbox.intersection(box, lb)
+            if inter is not None and inter.width > 1 and inter.height > 1:
+                out.append((i, pid, label))
+    cap.set_text(state[0])
+    cap.set_fontsize(state[1])
+    cap.set_visible(state[2])
+    return out
+
+
 def layout_warnings(comp: Composer) -> list:
     """Warnings about the drawn layout: [{name, value, warn_lo, warn_hi, text}].
 
@@ -1290,6 +1319,10 @@ def layout_warnings(comp: Composer) -> list:
         out.append({"name": f"caption_cut_{i}", "value": kept, "warn_lo": len(" ".join(full.split())),
                     "text": f"captions[{i}] does not fit on two lines even at {CAPTION_MIN} pt and is cut to "
                             f"'{shown.replace(chr(10), ' / ')}'; shorten it"})
+    for i, pid, label in caption_overlaps(comp):
+        out.append({"name": f"caption_covers_{i}_{pid}", "value": 1, "warn_hi": 0,
+                    "text": f"captions[{i}] covers the axis label '{label}' of panel {pid}; "
+                            f"move the panels up (the rect's y), or shorten the caption"})
     if getattr(comp, "footer_cut", None):
         out.append({"name": "footer_cut", "value": len(comp.footer_cut.replace("…", "")),
                     "warn_lo": len(comp.board["footer"]),

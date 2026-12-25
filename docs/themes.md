@@ -148,7 +148,9 @@ look of an old run.
 
 The lower limits of title, caption and footer (20, 16 and 11 pt) stay. Above 1.2 the caption box
 touches the footer, so 1.2 is the limit. Larger text gets wider margins left and below the axes. `new`
-uses the same factor, so `new --theme contrast` fits its rects.
+uses the same factor, so `new --theme contrast` fits its rects. A storyboard with its own rects, made
+for `light`, may need more room at the bottom with larger text: a caption of two lines can then cover
+the axis labels of the bottom panels. The check `caption_covers_N_ID` says so.
 
 ### Contrast and colour distance
 
@@ -242,7 +244,7 @@ In `curve` (first series), in each entry of `curve.series`, and `color` and `wid
 ## Warnings
 
 They are listed as checks with status `warn` and printed by `preview` and `render`. The exit code does
-not change. They are always computed, whatever the theme. No built-in theme triggers one.
+not change. They are always computed, whatever the theme. A board made by `new` has no captions, and no built-in theme triggers one on it.
 With several preview themes the text starts with the theme's name.
 
 | Name | Condition |
@@ -250,6 +252,8 @@ With several preview themes the text starts with the theme's name.
 | `theme_contrast_KEY` | `text`, `label`, `muted`, `axes` and `end_note` against `background`, `axes` against `plot` (`KEY` is `axes_plot`), `caption_text` against `caption_fill`: contrast below 4.5 |
 | `theme_series_contrast_ID_N` | the colour that series N of panel ID is drawn in has a contrast below 3 against `plot`. For a fixed colour the text says: use a position such as 1, it follows the theme |
 | `logo_contrast` | the median colour of the logo's pixels (alpha above 0.5) against `plate` or `background`: below 2. A logo without visible pixels gives the value 0 |
+| `caption_covers_N_ID` | the box of caption N (counted from 0), at its fitted size, covers an axis or colour bar label of panel ID. Move the panels up or shorten the caption |
+| `legend_covers_ID` | the legend of panel ID covers the end marker of a curve or a guide label. Set `legend_loc` |
 | `frames_white_ID` | only when `background` is dark: the pictures of a `frames` panel are white (80 % of the outermost rows and columns of the first picture within 8 levels of one bright colour). The text says that for a white film `--theme light` helps. It also helps with an imported video, which cannot be made again |
 
 Example: `#1f3a5f` has a contrast of 11.5 on white and 1.6 on `dark`. As a fixed curve colour it warns
