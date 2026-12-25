@@ -60,7 +60,7 @@ simrun repository (`docs/common.md` only links to it).
   light, so old ones keep their pixels (tested against the 0.1.0 output). `film.py` draws every
   colour, text size, line width and margin from the theme: a new drawn element takes them from
   there and has no colour or size of its own. The resolved theme is staged into the run as
-  `inputs/theme*.json` with a sha256 in `params.theme`; a changed theme is refused on resume.
+  `inputs/theme*.json` with a sha256 in `params.theme`, which also holds the sha256 of the staged font and logo files; a changed theme, font or logo is refused on resume.
   Reader: `docs/themes.md`. Font files are not shipped (a theme names a file); the README picture
   gets them from `docs/make_theme_sources.py`.
 - Field rows: row 0 of `field[k]` is y0, drawn at the bottom (matches meso-kit's `extent`).

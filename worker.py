@@ -54,7 +54,8 @@ def source_dirs(params: dict) -> dict:
 
 def run_themes(params: dict) -> list:
     """[(name, theme)] of this run. Only the files inputs/theme*.json that prepare staged are
-    read, and each must still have the sha256 job.json recorded. A run made before themes existed
+    read, and each, with the logo and font files it names, must still have the sha256 job.json
+    recorded. A run made before themes existed
     has no params.theme and draws `light`."""
     out = []
     for rec in params.get("theme") or []:
@@ -65,6 +66,13 @@ def run_themes(params: dict) -> list:
         if not path.is_file() or sha256(path) != rec["sha256"]:
             raise SystemExit(f"error: the theme changed since this render was prepared ({rec['file']}); "
                              "put the original file back and resume, or start a new render")
+        for rel, want in (rec.get("files") or {}).items():       # the logo and font files the JSON names
+            staged = Path(rel)
+            if staged.parent != Path("inputs") or not staged.name.startswith("theme"):
+                raise SystemExit(f"error: theme file {rel} is not an inputs/theme* file")
+            if not staged.is_file() or sha256(staged) != want:
+                raise SystemExit(f"error: the logo or font changed since this render was prepared ({rel}); "
+                                 "put the original file back and resume, or start a new render")
         theme = themes.load_staged(path)
         bad = film.theme_file_problem(theme)
         if bad:

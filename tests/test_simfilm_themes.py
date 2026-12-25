@@ -3,6 +3,7 @@ Kit side, standard library only, except the colour distance test (numpy, skipped
 import importlib.util
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -1222,6 +1223,36 @@ def test_a_changed_theme_file_is_refused_on_resume(tmp_path, runs):
     assert main.simrun.execute(run) != 0
     out = (run / "run.out").read_text()
     assert "the theme changed since this render was prepared (inputs/theme.json); put the original file back and resume, or start a new render" in out
+
+
+@needs_engine
+@pytest.mark.parametrize("what", ["logo", "font"])
+def test_a_changed_staged_logo_or_font_is_refused_on_resume(tmp_path, runs, what):
+    from PIL import Image
+    path = three_panel_board(tmp_path)
+    Image.new("RGBA", (40, 20), (230, 230, 230, 255)).save(tmp_path / "mark.png")
+    shutil.copy(mpl_font_file("DejaVuSerif.ttf"), tmp_path / "serif.ttf")
+    write(tmp_path / "lab.json", {"font": "serif.ttf", "logo": {"file": "mark.png", "place": "top right"}})
+    b, sources, rng = main.load_storyboard(path)
+    for rec in sources.values():
+        rec.pop("film")
+    params = {"_storyboard_src": str(path), "n": 1, "tile_width": 160, "tau": rng, "copy_to": None,
+              "sources": main._source_params(sources), "_sources": sources,
+              "_themes": main.resolve_themes(b, path, [str(tmp_path / "lab.json")])}
+    run = main.simrun.prepare(main.KIT, "preview", params)
+    staged = run / "inputs" / ("theme_logo.png" if what == "logo" else "theme_font.ttf")
+    assert staged.is_file()
+    keep = staged.read_bytes()
+    if what == "logo":
+        Image.new("RGBA", (40, 20), (20, 20, 20, 255)).save(staged)
+    else:
+        shutil.copy(mpl_font_file("DejaVuSerif-Bold.ttf"), staged)
+    assert main.simrun.execute(run) != 0
+    out = (run / "run.out").read_text()
+    assert (f"the logo or font changed since this render was prepared (inputs/{staged.name}); "
+            "put the original file back and resume, or start a new render") in out
+    staged.write_bytes(keep)                                      # the original back: the resume goes through
+    assert main.simrun.execute(run) == 0
 
 
 def test_a_failing_stage_input_leaves_no_temporary_file(tmp_path, monkeypatch):

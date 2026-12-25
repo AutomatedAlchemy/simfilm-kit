@@ -638,9 +638,14 @@ def resolve_themes(b: dict, storyboard, cli: list | None) -> list:
     return out
 
 
-def _theme_record(entry: dict, file: str, sha256: str) -> dict:
-    return {"name": entry["name"], "layers": themes.layer_records(entry["layers"]),
-            "file": file, "sha256": sha256}
+def _theme_record(entry: dict, file: str, sha256: str, files: dict = None) -> dict:
+    """What job.json keeps of one staged theme. `files` maps each staged font or logo file
+    (relative to the run folder) to its sha256, which the worker checks on resume."""
+    rec = {"name": entry["name"], "layers": themes.layer_records(entry["layers"]),
+           "file": file, "sha256": sha256}
+    if files:
+        rec["files"] = files
+    return rec
 
 
 def stage_themes(run_dir: Path, entries: list) -> list:
@@ -653,14 +658,15 @@ def stage_themes(run_dir: Path, entries: list) -> list:
     for k, entry in enumerate(entries, 1):
         prefix = f"theme_{k}" if many else "theme"
         theme = entry["theme"]
-        files = {}
+        files, staged_files = {}, {}
         for label, path in (("logo", (theme.get("logo") or {}).get("file")),
                             ("font", (theme.get("font") or {}).get("regular")),
                             ("font_bold", (theme.get("font") or {}).get("bold"))):
             if path:
                 name = f"{prefix}_{label}{Path(path).suffix.lower()}"
-                simrun.stage_input(run_dir, path, f"theme {label}", dest=name)
+                got = simrun.stage_input(run_dir, path, f"theme {label}", dest=name)
                 files[path] = name
+                staged_files[got["path"]] = got["sha256"]
         tmp = run_dir / simrun.TMP_DIR / f"{prefix}.json"
         try:
             simrun.write_text(tmp, json.dumps(themes.full_shape(theme, files), indent=1,
@@ -668,7 +674,7 @@ def stage_themes(run_dir: Path, entries: list) -> list:
             staged = simrun.stage_input(run_dir, tmp, "theme", dest=f"{prefix}.json")
         finally:
             tmp.unlink(missing_ok=True)
-        out.append(_theme_record(entry, staged["path"], staged["sha256"]))
+        out.append(_theme_record(entry, staged["path"], staged["sha256"], staged_files))
     return out
 
 
