@@ -276,7 +276,7 @@ White pictures and white imported videos are drawn as they are: readable on the 
 - `job.json` `params.theme` is a list with one entry per theme: `layers` (a built-in name, a file with
   its sha256, or `storyboard`), `file` and `sha256`. `result.json` has `video.theme` or `sheet.themes`.
 - The worker reads only `inputs/theme*.json`, never the storyboard's `theme`. It refuses a file whose
-  sha256 changed: "the theme changed since this render was prepared; start a new render". So chunks of
-  two looks are never joined on resume.
+  sha256 changed: "the theme changed since this render was prepared (inputs/theme.json); put the original
+  file back and resume, or start a new render". So chunks of two looks are never joined on resume.
 - A run made before 0.2.0 has no theme. The worker draws it in `light`.
 - Every composer sets all rcParams of its theme, so a user's `matplotlibrc` no longer changes a film.

@@ -1169,7 +1169,8 @@ def test_a_changed_theme_file_is_refused_on_resume(tmp_path, runs):
     staged = run / "inputs" / "theme.json"
     staged.write_text(staged.read_text().replace("#14171c", "#14171d"), encoding="utf-8")
     assert main.simrun.execute(run) != 0
-    assert "the theme changed since this render was prepared; start a new render" in (run / "run.out").read_text()
+    out = (run / "run.out").read_text()
+    assert "the theme changed since this render was prepared (inputs/theme.json); put the original file back and resume, or start a new render" in out
 
 
 def test_a_failing_stage_input_leaves_no_temporary_file(tmp_path, monkeypatch):

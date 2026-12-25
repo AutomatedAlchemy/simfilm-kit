@@ -63,8 +63,8 @@ def run_themes(params: dict) -> list:
                                                   and path.name.endswith(".json")):
             raise SystemExit(f"error: theme file {rec['file']} is not an inputs/theme*.json file")
         if not path.is_file() or sha256(path) != rec["sha256"]:
-            raise SystemExit("error: the theme changed since this render was prepared; "
-                             "start a new render")
+            raise SystemExit(f"error: the theme changed since this render was prepared ({rec['file']}); "
+                             "put the original file back and resume, or start a new render")
         theme = themes.load_staged(path)
         bad = film.theme_file_problem(theme)
         if bad:
