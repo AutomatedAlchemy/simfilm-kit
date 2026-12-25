@@ -679,7 +679,7 @@ class ProfilePanel(Panel):
         self.ax.grid(True, color=self.comp.colors["grid"], lw=lw["grid"])
         default = ["Rechnung", "Referenz"] if self.comp.lang == "de" else ["simulation", "reference"]
         legend = cfg.get("legend") or default
-        color = self.comp.series_color(cfg.get("color", 1))
+        color = self.comp.series_color(1 if cfg.get("color") is None else cfg["color"])
         width = float(cfg["width"]) if cfg.get("width") is not None else lw["profile"]
         (self.line,) = self.ax.plot(x, prof[0], color=color, lw=width, label=legend[0])
         self.drawn_colors = [{"label": legend[0], "color": color, "fixed": isinstance(cfg.get("color"), str)}]

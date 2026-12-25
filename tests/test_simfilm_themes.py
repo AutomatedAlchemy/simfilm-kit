@@ -1057,6 +1057,15 @@ def test_a_reference_line_weak_on_the_plot_warns_for_the_profile_panel(tmp_path)
     assert not [w for w in film.layout_warnings(comp) if w["name"].startswith("theme_reference")]
 
 
+def test_null_in_a_profile_look_means_not_set(tmp_path):
+    film = _film_module()
+    s = two_runs(tmp_path)
+    null = [{**p, "profile": {"color": None, "width": None}} if p["kind"] == "profile" else p for p in all_kinds()]
+    comp, plain = compose(film, null, s), compose(film, all_kinds(), s)
+    assert [w["name"] for w in film.layout_warnings(comp)] == [w["name"] for w in film.layout_warnings(plain)]
+    assert (comp.draw(1.0) == plain.draw(1.0)).all()
+
+
 def test_the_old_fourth_colour_warns_and_no_built_in_theme_does(tmp_path):
     film = _film_module()
     old = {"series_colors": themes.OLD_SERIES_COLORS}
