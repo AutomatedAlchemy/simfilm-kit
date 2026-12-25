@@ -289,6 +289,22 @@ def test_error_a_damaged_font_or_logo_file_is_found_before_the_run(tmp_path):
     assert themes.resolve(themes.load_layers({"logo": {"file": "ok.jpg"}}, tmp_path))["logo"]
 
 
+def test_an_unreadable_logo_is_an_error_message_and_the_theme_is_still_listed(folder):
+    logo = folder / "logo.png"
+    logo.write_bytes(PNG)
+    write(folder / "lab.json", {"logo": {"file": "logo.png"}})
+    logo.chmod(0)
+    try:
+        if os.access(logo, os.R_OK):
+            pytest.skip("the file can be read in spite of mode 0 (running as root)")
+        msg = error({"logo": {"file": "logo.png"}}, folder)
+        assert "cannot be used as a logo" in msg and "it cannot be read" in msg
+        rows = {t["name"]: t for t in themes.list_themes()}
+        assert "cannot be read" in rows["lab"]["error"]
+    finally:
+        logo.chmod(0o600)
+
+
 def test_error_font_family_name_says_where_fonts_lie():
     assert error({"font": "Arial"}) == (
         "theme.font: 'Arial' is not a .ttf or .otf file. Give the file; fonts lie in "

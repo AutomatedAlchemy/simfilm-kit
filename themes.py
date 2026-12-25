@@ -418,7 +418,11 @@ def _normalize_logo(ctx, value):
     if ctx.check_files:
         if not full.is_file():
             _fail(f"{ctx.where('logo.file')}: {full}: no such file")
-        kind = logo_kind(full)
+        try:
+            kind = logo_kind(full)
+        except OSError as exc:
+            _fail(f"{ctx.where('logo.file')}: {name!r} cannot be used as a logo: "
+                  f"it cannot be read ({exc.strerror or exc})")
         if kind in ("svg", "pdf"):
             _fail(f"{ctx.where('logo.file')}: {name!r} is {'an SVG' if kind == 'svg' else 'a PDF'} file; "
                   f"export it as a PNG at least 200 px high")
