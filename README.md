@@ -106,7 +106,8 @@ size, line width, the font and a logo:
 | `simfilm-kit preview board.json --theme light --theme dark` | one block of tiles per look |
 | `simfilm-kit preview board.json --at 100 --theme light -o slide.png` | one bare frame at a value of the sync quantity |
 
-A storyboard without `theme` is light. Its layout, text sizes and line widths stay as in 0.1.0, but the
+A storyboard without `theme` is light. In a wide film its layout, text sizes and line widths stay as in 0.1.0
+(square and portrait films look different since 0.3.0, see the list in `docs/themes.md`), but the
 curve colours are new, and a legend placed by "best" may move when it covered an end marker or a guide
 label. The six curve colours of 0.1.0 come back with a `series_colors` list in the storyboard; the
 legend may still move. A text colour, a curve or a reference

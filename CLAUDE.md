@@ -63,7 +63,7 @@ needs room, and no phrase is cut without asking.
   shows no unit. A source without a unit next to one with a unit gives a warning.
 - Look: a storyboard names a `theme` (built-in `light`, `dark`, `contrast`, or a JSON file, or a
   list merged left to right over `light`). `new` writes `dark`; a storyboard without the key is
-  light. Its layout, text sizes and line widths are those of 0.1.0, but the curve colours changed in 0.2.0
+  light. In a wide film its layout, text sizes and line widths are those of 0.1.0 (a film with width / height below 1.25 changed in 0.3.0), but the curve colours changed in 0.2.0
   (unless the storyboard sets the old `series_colors`), and a `best` legend may move when it covered an end
   marker or a guide label. No test compares with 0.1.0 output. `film.py` draws every
   colour, text size, line width and margin from the theme: a new drawn element takes them from
@@ -116,7 +116,7 @@ needs room, and no phrase is cut without asking.
   (as before notes had rows), in a row high enough for the lines of its notes at the width of the
   cell. A curve is at least 3.4 in high, an image at least 2 in, else `new` raises "too many
   panels for this size" (exit 2). Free height (no curves or profiles): the images and the notes
-  directly above or below them are centred as one block, each image row as high as its tallest
+  directly above or below them, or in cells below them, are centred as one block, each image row as high as its tallest
   fitted image (a colour bar at the side needs no room below), so the gap to a note is the normal
   one. A board with only notes starts at the top. An image cell shrinks to
   the drawn image (as `fit_rect` does for a wide film) and sits centred in its cell. The colour bar
@@ -167,7 +167,7 @@ needs room, and no phrase is cut without asking.
   frames per film second in a segment), `scale_A_B` (fields of one `unit_xy` at px/unit
   differing > 10 %), `fill_ID` (drawing < 60 % of the rect), `title_cut`, `caption_cut_N`,
   `footer_cut`, `glyph_missing` (matplotlib's missing-glyph warnings during the build),
-  `guide_hidden_ID_I`, `legend_covers_ID`, `caption_covers_N_ID`, `text_outside_ID` (the drawn text of a text panel leaves its rect, measured as `film.TextPanel.overflow`). The look adds six:
+  `guide_hidden_ID_I`, `legend_covers_ID`, `caption_covers_N_ID`, `text_outside_ID` (the drawn text of a text panel leaves its rect, measured as `film.TextPanel.overflow`, at the storyboard size also for `--draft`). The look adds six:
   `theme_contrast_KEY`, `theme_series_contrast_ID_N`, `theme_reference_contrast_ID`,
   `logo_contrast`, `frames_white_ID`, `frames_dark_ID`. `layout_shape` (stacked size, wide panel
   places) comes with the size.
