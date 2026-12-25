@@ -191,6 +191,15 @@ def test_error_file_missing_or_not_json(tmp_path):
     assert "bad.json: line 3" in error(str(tmp_path / "bad.json"))
 
 
+def test_error_absurd_files_give_one_short_line(tmp_path):
+    (tmp_path / "deep.json").write_text("[" * 100000, encoding="utf-8")
+    text = error(str(tmp_path / "deep.json"))
+    assert text.endswith("the JSON is nested too deeply") and "\n" not in text
+    (tmp_path / "huge.json").write_text('{"text_scale": 1' + "0" * 400 + "}", encoding="utf-8")
+    text = error(str(tmp_path / "huge.json"))
+    assert "text_scale: needs a number, got 1000" in text and len(text) < 200 + len(str(tmp_path))
+
+
 def test_error_unknown_key_names_the_path_and_a_close_one():
     msg = error({"colors": {"backgroud": "#fff"}})
     assert msg.startswith("theme.colors.backgroud: unknown field; allowed:")

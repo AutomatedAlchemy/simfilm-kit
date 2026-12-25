@@ -278,14 +278,22 @@ def _type_name(value) -> str:
 
 
 def _is_num(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:                       # an integer with hundreds of digits
+        return False
 
 
 def _need_scale(ctx, key, value, lo_hi):
     if value is None:
         _fail(_null_text(ctx, key))
     if not _is_num(value):
-        _fail(f"{ctx.where(key)}: needs a number, got {value!r}")
+        shown = repr(value)
+        if len(shown) > 40:
+            shown = shown[:37] + "..."
+        _fail(f"{ctx.where(key)}: needs a number, got {shown}")
     lo, hi = lo_hi
     if not lo <= value <= hi:
         _fail(f"{ctx.where(key)}: {value:g} is outside {lo:g} to {hi:g}")
@@ -511,6 +519,8 @@ def read_theme_file(path) -> dict:
         line = getattr(exc, "lineno", None)
         detail = getattr(exc, "msg", str(exc))
         _fail(f"theme {path}: " + (f"line {line}: {detail}" if line else detail))
+    except RecursionError:
+        _fail(f"theme {path}: the JSON is nested too deeply")
     except OSError as exc:
         _fail(f"theme {path}: {exc.strerror or exc}")
     return data
