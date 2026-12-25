@@ -261,6 +261,7 @@ With several preview themes the text starts with the theme's name.
 | `logo_contrast` | the median colour of the logo's pixels (alpha above 0.5) against `plate` or `background`: below 2. A logo without visible pixels gives the value 0 |
 | `caption_covers_N_ID` | the box of caption N (counted from 0), at its fitted size, covers an axis or colour bar label of panel ID. Move the panels up or shorten the caption |
 | `legend_covers_ID` | the legend of panel ID covers the end marker of a curve or a guide label. Set `legend_loc` |
+| `frames_dark_ID` | only when `background` is light: the pictures of a `frames` panel are dark (the key `background` in the film's `meta.json`, else the outermost rows and columns of the first picture; luminance below 0.05). They show as a dark box on the light film. The text says to make the film with the dark theme or the kit's `--background white` |
 | `frames_white_ID` | only when `background` is dark: the pictures of a `frames` panel are white (80 % of the outermost rows and columns of the first picture within 8 levels of one bright colour). The text says that for a white film `--theme light` helps. It also helps with an imported video, which cannot be made again |
 
 Example: `#1f3a5f` has a contrast of 11.5 on white and 1.6 on `dark`. As a fixed curve colour it warns

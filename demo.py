@@ -124,7 +124,7 @@ def tensile_frames(folder, frames: int = 41, size=(320, 240), name: str = "tensi
     strains = np.linspace(0.0, 0.2, frames)
     rows = []
     for i, e in enumerate(strains):
-        img = Image.new("RGB", (w, h), (24, 28, 36))
+        img = Image.new("RGB", (w, h), (20, 23, 28))      # #14171c, the background of the dark theme
         d = ImageDraw.Draw(img)
         nx, ny = 14, 7
         span = 0.62 * w * (1 + e)

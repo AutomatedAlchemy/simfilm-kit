@@ -1067,7 +1067,7 @@ def test_the_old_fourth_colour_warns_and_no_built_in_theme_does(tmp_path):
         comp = compose(film, all_kinds(), two_runs(tmp_path / name), theme=name, title="T",
                        captions=[{"from": 0.0, "to": 3.0, "text": "c"}])
         got = [w["name"] for w in film.layout_warnings(comp)]
-        assert not [n for n in got if n.startswith(("theme_", "logo_", "frames_white"))], (name, got)
+        assert not [n for n in got if n.startswith(("theme_", "logo_", "frames_white", "frames_dark"))], (name, got)
 
 
 def test_a_text_colour_below_4_5_warns_by_name(tmp_path):
@@ -1098,6 +1098,39 @@ def test_white_pictures_in_a_dark_film_warn_with_the_light_hint(tmp_path):
     for png in (s["f:r"]).glob("frame_*.png"):
         mixed.save(png)
     assert not names("dark")                              # a mixed edge gives no warning
+
+
+def test_dark_pictures_in_a_light_film_warn_with_both_hints(tmp_path):
+    film = _film_module()
+    from PIL import Image
+    s = two_runs(tmp_path)
+    for png in (s["f:r"]).glob("frame_*.png"):
+        Image.new("RGB", (40, 30), (20, 23, 28)).save(png)
+    names = lambda theme: [w for w in film.layout_warnings(compose(film, all_kinds(), s, theme=theme))   # noqa: E731
+                           if w["name"].startswith("frames_dark")]
+    got = names("light")
+    assert [w["name"] for w in got] == ["frames_dark_frm"]
+    assert "--theme dark" in got[0]["text"] and "--background white" in got[0]["text"]
+    assert not names("dark")
+    assert [w["name"] for w in names("contrast")] == ["frames_dark_frm"]    # contrast is a white film too
+    # the key in meta.json decides before the pixels do
+    meta = s["f:r"] / "meta.json"
+    data = json.loads(meta.read_text(encoding="utf-8"))
+    data["background"] = "#ffffff"
+    meta.write_text(json.dumps(data), encoding="utf-8")
+    assert not names("light")
+    data["background"] = "#14171c"
+    meta.write_text(json.dumps(data), encoding="utf-8")
+    for png in (s["f:r"]).glob("frame_*.png"):             # pixels that are not dark, key says dark
+        Image.new("RGB", (40, 30), (255, 255, 255)).save(png)
+    assert [w["name"] for w in names("light")] == ["frames_dark_frm"]
+    data["background"] = "dark"                              # not a colour: the pixels decide
+    meta.write_text(json.dumps(data), encoding="utf-8")
+    assert not names("light")
+    # a mixed edge without the key gives no warning, nor does a medium blue
+    for png in (s["f:r"]).glob("frame_*.png"):
+        Image.new("RGB", (40, 30), (0, 100, 200)).save(png)
+    assert not names("light")
 
 
 def test_several_themes_name_the_theme_in_the_warning(tmp_path):
@@ -1347,3 +1380,14 @@ def test_doctor_names_the_theme_folder_and_counts_own_themes(tmp_path, monkeypat
     assert got == {"folder": str(tmp_path), "own": 2, "broken": ["bad"]}
     main.main(["doctor"])
     assert f"themes:   {tmp_path}, 2 own themes, broken: bad" in capsys.readouterr().out
+
+
+def test_demo_atom_pictures_have_the_dark_theme_background(tmp_path):
+    pytest.importorskip("PIL")
+    spec = importlib.util.spec_from_file_location("simfilm_demo_bg", src.KIT_DIR / "demo.py")
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+    demo.tensile_frames(tmp_path / "t", frames=2)
+    from PIL import Image
+    pngs = sorted((tmp_path / "t").rglob("*.png"))
+    assert pngs and Image.open(pngs[0]).convert("RGB").getpixel((0, 0)) == (0x14, 0x17, 0x1c)

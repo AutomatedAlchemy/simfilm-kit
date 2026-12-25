@@ -69,6 +69,7 @@ MIN_CONTRAST_TEXT = 4.5
 MIN_CONTRAST_LINE = 3.0
 MIN_CONTRAST_LOGO = 2.0
 WHITE_FRAME_LUMINANCE = 0.5
+DARK_FRAME_LUMINANCE = 0.05          # luminance of a dark picture background: #14171c has 0.008, #0064c8 has 0.13
 _MATH_KEYS = ("fontset", "rm", "it", "bf", "cal")
 POWER_CHARS = "0123456789\u2212"     # what the powers of ten on a log axis are made of (minus sign included)
 
@@ -1391,18 +1392,35 @@ def layout_warnings(comp: Composer) -> list:
     return out
 
 
-def edge_is_white(rgb) -> bool:
-    """True when the outermost rows and columns of a picture are one bright colour: at least
-    80 % of those pixels lie within 8 levels of their median and the median's luminance is above
-    0.5. A picture with a dark or mixed edge is not white."""
+def edge_luminance(rgb):
+    """Luminance of the outermost rows and columns of a picture when they are one colour (at
+    least 80 % of those pixels lie within 8 levels of their median), else None."""
     a = np.asarray(rgb)[..., :3].astype(float)
     if a.ndim != 3 or a.shape[0] < 2 or a.shape[1] < 2:
-        return False
+        return None
     edge = np.concatenate([a[0], a[-1], a[1:-1, 0], a[1:-1, -1]])
     med = np.median(edge, axis=0)
     near = np.all(np.abs(edge - med) <= 8, axis=1).mean()
-    lum = themes.luminance("#%02x%02x%02x" % tuple(int(round(v)) for v in med))
-    return bool(near >= 0.8 and lum > WHITE_FRAME_LUMINANCE)
+    if near < 0.8:
+        return None
+    return themes.luminance("#%02x%02x%02x" % tuple(int(round(v)) for v in med))
+
+
+def edge_is_white(rgb) -> bool:
+    """True when the outermost rows and columns of a picture are one bright colour: the median's
+    luminance is above 0.5. A picture with a dark or mixed edge is not white."""
+    lum = edge_luminance(rgb)
+    return bool(lum is not None and lum > WHITE_FRAME_LUMINANCE)
+
+
+def pictures_are_dark(src) -> bool:
+    """True when the pictures of a frames source have a dark background: meta.json `background`
+    (a #rrggbb colour) when the kit wrote one, else the edge of the first picture."""
+    given = src.film.meta.get("background")
+    if isinstance(given, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", given):
+        return themes.luminance(given.lower()) <= DARK_FRAME_LUMINANCE
+    lum = edge_luminance(src.png(0))
+    return bool(lum is not None and lum <= DARK_FRAME_LUMINANCE)
 
 
 def logo_contrast(comp):
@@ -1426,7 +1444,7 @@ def logo_contrast(comp):
 def theme_warnings(comp) -> list:
     """The warnings about the look: theme colours that miss the text and line contrast, curve
     colours that are weak against the plot, a logo that melts into its ground, white pictures
-    in a dark film. Always computed, whatever the theme."""
+    in a dark film and dark pictures in a light film. Always computed, whatever the theme."""
     out = []
     for w in themes.contrast_warnings(comp.theme):
         out.append(w)
@@ -1461,6 +1479,14 @@ def theme_warnings(comp) -> list:
                 out.append({"name": f"frames_white_{p.spec['id']}", "value": 1, "warn_hi": 0,
                             "text": f"panel {p.spec['id']}: its pictures are white and the film is dark. "
                                     f"That works; for a white film add --theme light"})
+    else:
+        for p in comp.panels:
+            if isinstance(p, FramesPanel) and pictures_are_dark(p.src):
+                out.append({"name": f"frames_dark_{p.spec['id']}", "value": 1, "warn_hi": 0,
+                            "text": f"panel {p.spec['id']}: its pictures are dark and the film is light, so "
+                                    f"they show as a dark box. That works; for a dark film add --theme dark, "
+                                    f"for white pictures draw them again with --background white in the kit "
+                                    f"that made them"})
     return out
 
 
